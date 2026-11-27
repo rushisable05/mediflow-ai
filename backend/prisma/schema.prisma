@@ -1,0 +1,487 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StaffRole {
+  DOCTOR
+  RECEPTIONIST
+}
+
+enum AppointmentType {
+  IN_PERSON
+  VIDEO
+}
+
+enum AppointmentStatus {
+  CONFIRMED
+  CHECKED_IN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+  NO_SHOW
+}
+
+enum BookedVia {
+  WEB
+  WALK_IN
+  AI_ASSISTED
+}
+
+enum ActorType {
+  PATIENT
+  DOCTOR
+  RECEPTIONIST
+  SYSTEM
+}
+
+enum QueueStatus {
+  WAITING
+  SERVING
+  COMPLETED
+  SKIPPED
+}
+
+enum EmailCategory {
+  APPOINTMENT
+  ADMINISTRATIVE
+  MEDICAL
+  EMERGENCY
+  FEEDBACK
+  OTHER
+}
+
+enum ConversationStatus {
+  OPEN
+  PENDING_DOCTOR
+  RESOLVED
+  ESCALATED
+}
+
+enum EmailDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum UrgencyLevel {
+  LOW
+  MEDIUM
+  HIGH
+  EMERGENCY
+}
+
+enum AiApprovalStatus {
+  AUTO_SENT
+  PENDING
+  APPROVED
+  REJECTED
+  EDITED_AND_SENT
+}
+
+enum NotificationChannel {
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum VideoSessionStatus {
+  SCHEDULED
+  ACTIVE
+  ENDED
+  CANCELLED
+}
+
+enum AiFeature {
+  APPOINTMENT_ASSISTANT
+  EMAIL_TRIAGE
+  ANALYTICS_SUMMARY
+}
+
+model User {
+  id                  String    @id @default(uuid())
+  userId              String    @unique
+  passwordHash        String
+  fullName            String
+  email               String?
+  role                StaffRole
+  isActive            Boolean   @default(true)
+  mustChangePassword  Boolean   @default(false)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdById         String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  doctorProfile    DoctorProfile?
+  createdLeaves    DoctorLeave[]    @relation("LeaveCreator")
+  approvedAiReplies AiReplyLog[]    @relation("AiApprover")
+  consultations    Consultation[]   @relation("DoctorConsultations")
+  auditLogs        AuditLog[]
+
+  @@map("users")
+}
+
+model Patient {
+  id           String    @id @default(uuid())
+  publicRef    String    @unique
+  fullName     String
+  email        String
+  phone        String
+  dateOfBirth  DateTime? @db.Date
+  gender       String?
+  consentGiven Boolean   @default(false)
+  consentAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  appointments       Appointment[]
+  queueEntries       QueueEntry[]
+  emailConversations EmailConversation[]
+  notifications      Notification[]
+  whatsappLogs       WhatsappLog[]
+  consultations      Consultation[]
+  feedbacks          PatientFeedback[]
+
+  @@index([email])
+  @@index([phone])
+  @@map("patients")
+}
+
+model DoctorProfile {
+  id                     String   @id @default(uuid())
+  userId                 String   @unique
+  specialization         String
+  qualifications         String
+  registrationNo         String
+  bio                    String?
+  consultationFee        Int      @default(500)
+  avgConsultationMinutes Int      @default(15)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("doctor_profile")
+}
+
+model ClinicSettings {
+  id                       String   @id @default(uuid())
+  clinicName               String
+  address                  String
+  phone                    String
+  supportEmail             String
+  timezone                 String   @default("Asia/Kolkata")
+  slotDurationMinutes      Int      @default(15)
+  bufferMinutes            Int      @default(0)
+  maxAdvanceBookingDays    Int      @default(30)
+  aiAutoSendAdminReplies   Boolean  @default(false)
+  videoEnabled             Boolean  @default(true)
+  whatsappEnabled          Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  @@map("clinic_settings")
+}
+
+model DoctorAvailability {
+  id             String   @id @default(uuid())
+  dayOfWeek      Int      @unique // 0 = Sunday .. 6 = Saturday
+  isWorkingDay   Boolean  @default(true)
+  startTime      String   // HH:mm (24h)
+  endTime        String   // HH:mm (24h)
+  breakStartTime String?  // HH:mm
+  breakEndTime   String?  // HH:mm
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("doctor_availability")
+}
+
+model DoctorLeave {
+  id          String   @id @default(uuid())
+  leaveDate   DateTime @db.Date
+  startTime   String?  // HH:mm if partial day
+  endTime     String?  // HH:mm if partial day
+  isFullDay   Boolean  @default(true)
+  reason      String
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User @relation("LeaveCreator", fields: [createdById], references: [id])
+
+  @@index([leaveDate])
+  @@map("doctor_leaves")
+}
+
+model Appointment {
+  id               String            @id @default(uuid())
+  bookingReference String            @unique
+  accessTokenHash  String
+  patientId        String
+  appointmentDate  DateTime          @db.Date
+  startTime        String            // HH:mm
+  endTime          String            // HH:mm
+  type             AppointmentType   @default(IN_PERSON)
+  status           AppointmentStatus @default(CONFIRMED)
+  reason           String?
+  bookedVia        BookedVia         @default(WEB)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  patient       Patient          @relation(fields: [patientId], references: [id])
+  logs          AppointmentLog[]
+  queueEntry    QueueEntry?
+  videoSession  VideoSession?
+  consultation  Consultation?
+  feedback      PatientFeedback?
+  notifications Notification[]
+  whatsappLogs  WhatsappLog[]
+
+  @@index([appointmentDate, startTime])
+  @@index([status])
+  @@map("appointments")
+}
+
+model AppointmentLog {
+  id              String             @id @default(uuid())
+  appointmentId   String
+  previousStatus  AppointmentStatus?
+  newStatus       AppointmentStatus
+  changedByType   ActorType
+  changedByUserId String?
+  note            String?
+  createdAt       DateTime           @default(now())
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId])
+  @@map("appointment_logs")
+}
+
+model QueueEntry {
+  id                   String      @id @default(uuid())
+  queueDate            DateTime    @db.Date
+  tokenNumber          Int
+  tokenDisplay         String      // e.g. Q-001
+  patientId            String
+  appointmentId        String?     @unique
+  status               QueueStatus @default(WAITING)
+  position             Int
+  estimatedWaitMinutes Int         @default(0)
+  checkedInAt          DateTime    @default(now())
+  calledAt             DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  patient     Patient      @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  @@unique([queueDate, tokenNumber])
+  @@index([queueDate, status])
+  @@map("queue_entries")
+}
+
+model EmailConversation {
+  id            String             @id @default(uuid())
+  threadKey     String             @unique
+  patientId     String?
+  senderEmail   String
+  subject       String
+  category      EmailCategory      @default(OTHER)
+  status        ConversationStatus @default(OPEN)
+  lastMessageAt DateTime           @default(now())
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  patient  Patient?       @relation(fields: [patientId], references: [id])
+  messages EmailMessage[]
+
+  @@index([senderEmail])
+  @@index([status])
+  @@map("email_conversations")
+}
+
+model EmailMessage {
+  id                String         @id @default(uuid())
+  conversationId    String
+  externalMessageId String?        @unique
+  direction         EmailDirection
+  fromEmail         String
+  toEmail           String
+  subject           String
+  bodyText          String
+  bodyHtmlSanitized String?
+  attachmentsMeta   Json?
+  deliveryStatus    String         @default("RECEIVED")
+  sentAt            DateTime       @default(now())
+  createdAt         DateTime       @default(now())
+
+  conversation EmailConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  aiReplyLogs  AiReplyLog[]
+
+  @@index([conversationId])
+  @@map("email_messages")
+}
+
+model AiReplyLog {
+  id                    String           @id @default(uuid())
+  emailMessageId        String
+  category              EmailCategory
+  urgency               UrgencyLevel     @default(LOW)
+  requiresDoctorApproval Boolean         @default(true)
+  approvalStatus        AiApprovalStatus @default(PENDING)
+  draftBody             String
+  finalBody             String?
+  approvedByUserId      String?
+  approvedAt            DateTime?
+  safetyFlags           Json?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  emailMessage EmailMessage @relation(fields: [emailMessageId], references: [id], onDelete: Cascade)
+  approvedBy   User?        @relation("AiApprover", fields: [approvedByUserId], references: [id])
+
+  @@index([approvalStatus])
+  @@map("ai_reply_logs")
+}
+
+model Notification {
+  id            String              @id @default(uuid())
+  patientId     String
+  appointmentId String?
+  channel       NotificationChannel
+  eventType     String
+  status        NotificationStatus  @default(QUEUED)
+  errorMessage  String?
+  sentAt        DateTime?
+  createdAt     DateTime            @default(now())
+
+  patient     Patient      @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  @@index([patientId])
+  @@index([status])
+  @@map("notifications")
+}
+
+model WhatsappLog {
+  id             String             @id @default(uuid())
+  patientId      String
+  appointmentId  String?
+  templateName   String
+  recipientPhone String
+  waMessageId    String?            @unique
+  status         NotificationStatus @default(QUEUED)
+  payload        Json?
+  errorDetail    String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  patient     Patient      @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
+
+  @@index([status])
+  @@map("whatsapp_logs")
+}
+
+model VideoSession {
+  id               String             @id @default(uuid())
+  appointmentId    String             @unique
+  provider         String             @default("JITSI")
+  roomName         String             @unique
+  doctorJoinToken  String
+  patientJoinToken String
+  status           VideoSessionStatus @default(SCHEDULED)
+  recordingEnabled Boolean            @default(false)
+  startedAt        DateTime?
+  endedAt          DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@map("video_sessions")
+}
+
+model Consultation {
+  id             String    @id @default(uuid())
+  appointmentId  String    @unique
+  patientId      String
+  doctorUserId   String
+  chiefComplaint String
+  clinicalNotes  String
+  diagnosis      String?
+  prescription   String?
+  followUpDate   DateTime? @db.Date
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient     Patient     @relation(fields: [patientId], references: [id])
+  doctor      User        @relation("DoctorConsultations", fields: [doctorUserId], references: [id])
+
+  @@index([patientId])
+  @@map("consultations")
+}
+
+model PatientFeedback {
+  id            String   @id @default(uuid())
+  appointmentId String   @unique
+  patientId     String
+  rating        Int
+  comment       String?
+  createdAt     DateTime @default(now())
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient     Patient     @relation(fields: [patientId], references: [id])
+
+  @@map("patient_feedback")
+}
+
+model AiUsageLog {
+  id               String    @id @default(uuid())
+  feature          AiFeature
+  model            String
+  promptTokens     Int       @default(0)
+  completionTokens Int       @default(0)
+  latencyMs        Int       @default(0)
+  status           String    @default("SUCCESS")
+  createdAt        DateTime  @default(now())
+
+  @@index([feature, createdAt])
+  @@map("ai_usage_logs")
+}
+
+model AuditLog {
+  id           String     @id @default(uuid())
+  actorUserId  String?
+  actorRole    StaffRole?
+  action       String
+  resourceType String
+  resourceId   String?
+  ipAddress    String?
+  userAgent    String?
+  metadata     Json?
+  createdAt    DateTime   @default(now())
+
+  actor User? @relation(fields: [actorUserId], references: [id])
+
+  @@index([action, createdAt])
+  @@index([actorUserId])
+  @@map("audit_logs")
+}

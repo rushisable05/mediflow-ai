@@ -1,0 +1,556 @@
+import crypto from 'crypto';
+import { Router, Request, Response, NextFunction } from 'express';
+import {
+  ActorType,
+  AppointmentStatus,
+  AppointmentType,
+  BookedVia,
+  Prisma,
+  StaffRole,
+} from '@prisma/client';
+import { z } from 'zod';
+import { prisma } from '../../config/prisma';
+import { requireAuth, requireRole } from '../../middleware/auth';
+import { doubleCsrfProtection } from '../../middleware/csrf';
+import { publicApiRateLimiter } from '../../middleware/rateLimit';
+import { validateBody } from '../../middleware/validate';
+import { getAvailableSlotsForDate, minutesToTime, timeToMinutes } from './slots.service';
+import { enqueueNotification } from '../../workers/queues';
+
+const router = Router();
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function generateBookingReference(): string {
+  const year = new Date().getFullYear();
+  const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `MF-${year}-${rand}`;
+}
+
+const publicBookSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.string().trim().email(),
+  phone: z.string().trim().min(7).max(20),
+  appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/),
+  type: z.nativeEnum(AppointmentType).default(AppointmentType.IN_PERSON),
+  reason: z.string().trim().max(500).optional(),
+  consentGiven: z.literal(true, {
+    errorMap: () => ({ message: 'Consent is required to process your booking.' }),
+  }),
+  bookedVia: z.nativeEnum(BookedVia).optional().default(BookedVia.WEB),
+});
+
+const lookupSchema = z.object({
+  bookingReference: z.string().trim().min(6).max(30),
+  contact: z.string().trim().min(5).max(120),
+});
+
+const cancelSchema = z.object({
+  bookingReference: z.string().trim().min(6).max(30),
+  contact: z.string().trim().min(5).max(120).optional(),
+  accessToken: z.string().trim().optional(),
+  reason: z.string().trim().max(300).optional(),
+});
+
+const rescheduleSchema = z.object({
+  bookingReference: z.string().trim().min(6).max(30),
+  contact: z.string().trim().min(5).max(120).optional(),
+  accessToken: z.string().trim().optional(),
+  newDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  newStartTime: z.string().regex(/^\d{2}:\d{2}$/),
+});
+
+// ==========================================
+// PUBLIC PATIENT ENDPOINTS (NO LOGIN)
+// ==========================================
+
+router.get(
+  '/public/slots',
+  publicApiRateLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const date = String(req.query.date || '');
+      const result = await getAvailableSlotsForDate(date);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/public/book',
+  publicApiRateLimiter,
+  validateBody(publicBookSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = req.body as z.infer<typeof publicBookSchema>;
+      const targetDate = new Date(`${data.appointmentDate}T00:00:00.000Z`);
+      const accessToken = crypto.randomBytes(24).toString('hex');
+      const accessTokenHash = hashToken(accessToken);
+      const bookingReference = generateBookingReference();
+
+      // Pre-check slot rules outside transaction for clear error messages
+      const availability = await getAvailableSlotsForDate(data.appointmentDate);
+      if (!availability.available) {
+        res.status(400).json({ error: availability.reason || 'Date unavailable' });
+        return;
+      }
+
+      const matchingSlot = availability.slots.find((s) => s.startTime === data.startTime);
+      if (!matchingSlot) {
+        res.status(409).json({ error: 'Selected time slot is no longer available' });
+        return;
+      }
+
+      const created = await prisma.$transaction(
+        async (tx) => {
+          // Double-check active booking inside SERIALIZABLE transaction
+          const conflict = await tx.appointment.findFirst({
+            where: {
+              appointmentDate: targetDate,
+              startTime: data.startTime,
+              status: {
+                notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.RESCHEDULED],
+              },
+            },
+          });
+
+          if (conflict) {
+            throw Object.assign(new Error('Selected slot was just booked by another patient.'), {
+              statusCode: 409,
+            });
+          }
+
+          let patient = await tx.patient.findFirst({
+            where: {
+              OR: [{ email: data.email.toLowerCase() }, { phone: data.phone }],
+            },
+          });
+
+          if (!patient) {
+            patient = await tx.patient.create({
+              data: {
+                publicRef: `PAT-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+                fullName: data.fullName,
+                email: data.email.toLowerCase(),
+                phone: data.phone,
+                consentGiven: true,
+                consentAt: new Date(),
+              },
+            });
+          } else {
+            patient = await tx.patient.update({
+              where: { id: patient.id },
+              data: {
+                fullName: data.fullName,
+                consentGiven: true,
+                consentAt: new Date(),
+              },
+            });
+          }
+
+          const appointment = await tx.appointment.create({
+            data: {
+              bookingReference,
+              accessTokenHash,
+              patientId: patient.id,
+              appointmentDate: targetDate,
+              startTime: matchingSlot.startTime,
+              endTime: matchingSlot.endTime,
+              type: data.type,
+              status: AppointmentStatus.CONFIRMED,
+              reason: data.reason ?? null,
+              bookedVia: data.bookedVia,
+            },
+          });
+
+          await tx.appointmentLog.create({
+            data: {
+              appointmentId: appointment.id,
+              previousStatus: null,
+              newStatus: AppointmentStatus.CONFIRMED,
+              changedByType: ActorType.PATIENT,
+              note: 'Booked via public patient portal',
+            },
+          });
+
+          let videoSession = null;
+          if (data.type === AppointmentType.VIDEO) {
+            const roomName = `mediflow-${crypto.randomBytes(8).toString('hex')}`;
+            videoSession = await tx.videoSession.create({
+              data: {
+                appointmentId: appointment.id,
+                provider: 'JITSI',
+                roomName,
+                doctorJoinToken: crypto.randomBytes(16).toString('hex'),
+                patientJoinToken: crypto.randomBytes(16).toString('hex'),
+                recordingEnabled: false,
+              },
+            });
+          }
+
+          return { appointment, patient, videoSession };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      );
+
+      // Enqueue confirmation notifications (Email + WhatsApp)
+      await enqueueNotification({
+        patientId: created.patient.id,
+        appointmentId: created.appointment.id,
+        eventType: 'BOOKING_CONFIRMATION',
+        email: created.patient.email,
+        phone: created.patient.phone,
+        fullName: created.patient.fullName,
+        bookingReference: created.appointment.bookingReference,
+        appointmentDate: data.appointmentDate,
+        startTime: data.startTime,
+        videoJoinToken: created.videoSession?.patientJoinToken,
+      });
+
+      res.status(201).json({
+        bookingReference: created.appointment.bookingReference,
+        accessToken,
+        appointment: {
+          bookingReference: created.appointment.bookingReference,
+          appointmentDate: data.appointmentDate,
+          startTime: created.appointment.startTime,
+          endTime: created.appointment.endTime,
+          type: created.appointment.type,
+          status: created.appointment.status,
+          patientName: created.patient.fullName,
+          videoJoinToken: created.videoSession?.patientJoinToken ?? null,
+        },
+      });
+    } catch (err) {
+      const statusCode = (err as { statusCode?: number }).statusCode;
+      if (statusCode === 409) {
+        res.status(409).json({ error: (err as Error).message });
+        return;
+      }
+      // Prisma serialization or unique constraint conflict
+      if ((err as { code?: string }).code === 'P2002' || (err as { code?: string }).code === 'P2034') {
+        res.status(409).json({ error: 'Selected slot is no longer available' });
+        return;
+      }
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/public/lookup',
+  publicApiRateLimiter,
+  validateBody(lookupSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { bookingReference, contact } = req.body as z.infer<typeof lookupSchema>;
+      const appointment = await prisma.appointment.findUnique({
+        where: { bookingReference },
+        include: {
+          patient: true,
+          videoSession: { select: { patientJoinToken: true, status: true } },
+        },
+      });
+
+      if (
+        !appointment ||
+        (appointment.patient.email.toLowerCase() !== contact.toLowerCase() &&
+          appointment.patient.phone !== contact)
+      ) {
+        res.status(404).json({ error: 'Appointment not found or contact details do not match' });
+        return;
+      }
+
+      res.json({
+        appointment: {
+          bookingReference: appointment.bookingReference,
+          appointmentDate: appointment.appointmentDate.toISOString().slice(0, 10),
+          startTime: appointment.startTime,
+          endTime: appointment.endTime,
+          type: appointment.type,
+          status: appointment.status,
+          reason: appointment.reason,
+          patientName: appointment.patient.fullName,
+          videoJoinToken: appointment.videoSession?.patientJoinToken ?? null,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/public/cancel',
+  publicApiRateLimiter,
+  validateBody(cancelSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { bookingReference, contact, accessToken, reason } = req.body as z.infer<
+        typeof cancelSchema
+      >;
+      const appointment = await prisma.appointment.findUnique({
+        where: { bookingReference },
+        include: { patient: true },
+      });
+
+      if (!appointment) {
+        res.status(404).json({ error: 'Appointment not found' });
+        return;
+      }
+
+      const tokenOk = accessToken && hashToken(accessToken) === appointment.accessTokenHash;
+      const contactOk =
+        contact &&
+        (appointment.patient.email.toLowerCase() === contact.toLowerCase() ||
+          appointment.patient.phone === contact);
+
+      if (!tokenOk && !contactOk) {
+        res.status(403).json({ error: 'Verification failed for this booking reference' });
+        return;
+      }
+
+      if (appointment.status === AppointmentStatus.CANCELLED) {
+        res.status(400).json({ error: 'Appointment is already cancelled' });
+        return;
+      }
+
+      const updated = await prisma.appointment.update({
+        where: { id: appointment.id },
+        data: { status: AppointmentStatus.CANCELLED },
+      });
+
+      await prisma.appointmentLog.create({
+        data: {
+          appointmentId: appointment.id,
+          previousStatus: appointment.status,
+          newStatus: AppointmentStatus.CANCELLED,
+          changedByType: ActorType.PATIENT,
+          note: reason || 'Cancelled by patient',
+        },
+      });
+
+      await enqueueNotification({
+        patientId: appointment.patientId,
+        appointmentId: appointment.id,
+        eventType: 'BOOKING_CANCELLED',
+        email: appointment.patient.email,
+        phone: appointment.patient.phone,
+        fullName: appointment.patient.fullName,
+        bookingReference: appointment.bookingReference,
+        appointmentDate: appointment.appointmentDate.toISOString().slice(0, 10),
+        startTime: appointment.startTime,
+      });
+
+      res.json({ status: updated.status, bookingReference: updated.bookingReference });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/public/reschedule',
+  publicApiRateLimiter,
+  validateBody(rescheduleSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { bookingReference, contact, accessToken, newDate, newStartTime } =
+        req.body as z.infer<typeof rescheduleSchema>;
+
+      const appointment = await prisma.appointment.findUnique({
+        where: { bookingReference },
+        include: { patient: true },
+      });
+
+      if (!appointment) {
+        res.status(404).json({ error: 'Appointment not found' });
+        return;
+      }
+
+      const tokenOk = accessToken && hashToken(accessToken) === appointment.accessTokenHash;
+      const contactOk =
+        contact &&
+        (appointment.patient.email.toLowerCase() === contact.toLowerCase() ||
+          appointment.patient.phone === contact);
+
+      if (!tokenOk && !contactOk) {
+        res.status(403).json({ error: 'Verification failed for this booking reference' });
+        return;
+      }
+
+      const availability = await getAvailableSlotsForDate(newDate);
+      const matchingSlot = availability.slots.find((s) => s.startTime === newStartTime);
+      if (!availability.available || !matchingSlot) {
+        res.status(409).json({ error: 'Requested new slot is not available' });
+        return;
+      }
+
+      const targetDate = new Date(`${newDate}T00:00:00.000Z`);
+
+      const updated = await prisma.$transaction(
+        async (tx) => {
+          const conflict = await tx.appointment.findFirst({
+            where: {
+              id: { not: appointment.id },
+              appointmentDate: targetDate,
+              startTime: newStartTime,
+              status: {
+                notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.RESCHEDULED],
+              },
+            },
+          });
+
+          if (conflict) {
+            throw Object.assign(new Error('Requested new slot was just booked.'), {
+              statusCode: 409,
+            });
+          }
+
+          const resched = await tx.appointment.update({
+            where: { id: appointment.id },
+            data: {
+              appointmentDate: targetDate,
+              startTime: matchingSlot.startTime,
+              endTime: matchingSlot.endTime,
+              status: AppointmentStatus.CONFIRMED,
+            },
+          });
+
+          await tx.appointmentLog.create({
+            data: {
+              appointmentId: appointment.id,
+              previousStatus: appointment.status,
+              newStatus: AppointmentStatus.CONFIRMED,
+              changedByType: ActorType.PATIENT,
+              note: `Rescheduled to ${newDate} ${newStartTime}`,
+            },
+          });
+
+          return resched;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      );
+
+      await enqueueNotification({
+        patientId: appointment.patientId,
+        appointmentId: appointment.id,
+        eventType: 'BOOKING_RESCHEDULED',
+        email: appointment.patient.email,
+        phone: appointment.patient.phone,
+        fullName: appointment.patient.fullName,
+        bookingReference: appointment.bookingReference,
+        appointmentDate: newDate,
+        startTime: newStartTime,
+      });
+
+      res.json({
+        bookingReference: updated.bookingReference,
+        appointmentDate: newDate,
+        startTime: updated.startTime,
+        endTime: updated.endTime,
+        status: updated.status,
+      });
+    } catch (err) {
+      if ((err as { statusCode?: number }).statusCode === 409) {
+        res.status(409).json({ error: (err as Error).message });
+        return;
+      }
+      next(err);
+    }
+  }
+);
+
+// ==========================================
+// STAFF APPOINTMENT ENDPOINTS
+// ==========================================
+
+router.get(
+  '/',
+  requireAuth,
+  requireRole(StaffRole.DOCTOR, StaffRole.RECEPTIONIST),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const dateStr = req.query.date ? String(req.query.date) : undefined;
+      const where: Prisma.AppointmentWhereInput = {};
+      if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        where.appointmentDate = new Date(`${dateStr}T00:00:00.000Z`);
+      }
+
+      const appointments = await prisma.appointment.findMany({
+        where,
+        orderBy: [{ appointmentDate: 'asc' }, { startTime: 'asc' }],
+        include: {
+          patient: {
+            select: { id: true, publicRef: true, fullName: true, email: true, phone: true },
+          },
+          videoSession: {
+            select: { roomName: true, doctorJoinToken: true, status: true },
+          },
+        },
+      });
+
+      res.json({ appointments });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.patch(
+  '/:id/status',
+  requireAuth,
+  requireRole(StaffRole.DOCTOR, StaffRole.RECEPTIONIST),
+  doubleCsrfProtection,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = String(req.params.id);
+      const { status, note } = req.body as { status: AppointmentStatus; note?: string };
+      if (!Object.values(AppointmentStatus).includes(status)) {
+        res.status(400).json({ error: 'Invalid appointment status' });
+        return;
+      }
+
+      const existing = await prisma.appointment.findUnique({ where: { id } });
+      if (!existing) {
+        res.status(404).json({ error: 'Appointment not found' });
+        return;
+      }
+
+      const updated = await prisma.appointment.update({
+        where: { id },
+        data: { status },
+      });
+
+      await prisma.appointmentLog.create({
+        data: {
+          appointmentId: id,
+          previousStatus: existing.status,
+          newStatus: status,
+          changedByType:
+            req.session.user!.role === StaffRole.DOCTOR
+              ? ActorType.DOCTOR
+              : ActorType.RECEPTIONIST,
+          changedByUserId: req.session.user!.id,
+          note: note ?? null,
+        },
+      });
+
+      res.json({ appointment: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Helper used by walk-in booking if needed
+export function computeEndTime(startTime: string, durationMinutes: number): string {
+  return minutesToTime(timeToMinutes(startTime) + durationMinutes);
+}
+
+export default router;

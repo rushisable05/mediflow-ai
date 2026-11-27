@@ -1,0 +1,87 @@
+import crypto from 'crypto';
+import { Router, Request, Response, NextFunction } from 'express';
+import { StaffRole } from '@prisma/client';
+import { z } from 'zod';
+import { prisma } from '../../config/prisma';
+import { requireAuth, requireRole } from '../../middleware/auth';
+import { doubleCsrfProtection } from '../../middleware/csrf';
+import { validateBody } from '../../middleware/validate';
+
+const router = Router();
+
+router.use(requireAuth, requireRole(StaffRole.DOCTOR, StaffRole.RECEPTIONIST));
+
+const walkInPatientSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.string().trim().email(),
+  phone: z.string().trim().min(7).max(20),
+  gender: z.string().trim().max(20).optional(),
+});
+
+router.get('/', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const q = String(req.query.search || '').trim();
+    const patients = await prisma.patient.findMany({
+      where: q
+        ? {
+            OR: [
+              { fullName: { contains: q, mode: 'insensitive' } },
+              { phone: { contains: q } },
+              { email: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : undefined,
+      take: 50,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        publicRef: true,
+        fullName: true,
+        email: true,
+        phone: true,
+        gender: true,
+        createdAt: true,
+      },
+    });
+    res.json({ patients });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/',
+  doubleCsrfProtection,
+  validateBody(walkInPatientSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = req.body as z.infer<typeof walkInPatientSchema>;
+      const existing = await prisma.patient.findFirst({
+        where: { OR: [{ email: data.email.toLowerCase() }, { phone: data.phone }] },
+      });
+
+      if (existing) {
+        res.json({ patient: existing, existing: true });
+        return;
+      }
+
+      const patient = await prisma.patient.create({
+        data: {
+          publicRef: `PAT-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+          fullName: data.fullName,
+          email: data.email.toLowerCase(),
+          phone: data.phone,
+          gender: data.gender ?? null,
+          consentGiven: true,
+          consentAt: new Date(),
+        },
+      });
+
+      res.status(201).json({ patient, existing: false });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+export default router;

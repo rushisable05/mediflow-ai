@@ -1,0 +1,132 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import OpenAI from 'openai';
+import { AiFeature, AppointmentStatus, NotificationStatus, StaffRole } from '@prisma/client';
+import { env } from '../../config/env';
+import { prisma } from '../../config/prisma';
+import { requireAuth, requireRole } from '../../middleware/auth';
+
+const router = Router();
+const openai = env.OPENAI_API_KEY ? new OpenAI({ apiKey: env.OPENAI_API_KEY }) : null;
+
+router.use(requireAuth, requireRole(StaffRole.DOCTOR));
+
+async function getVerifiedClinicMetrics() {
+  const now = new Date();
+  const todayStart = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
+  const weekAgo = new Date(todayStart.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const monthAgo = new Date(todayStart.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+  const [
+    dailyAppointments,
+    weeklyAppointments,
+    monthlyAppointments,
+    totalPatients,
+    completedAppointments,
+    cancelledAppointments,
+    queueEntries,
+    notificationsTotal,
+    notificationsDelivered,
+    emailConversationsTotal,
+    emailConversationsResolved,
+  ] = await Promise.all([
+    prisma.appointment.count({ where: { appointmentDate: todayStart } }),
+    prisma.appointment.count({ where: { appointmentDate: { gte: weekAgo } } }),
+    prisma.appointment.count({ where: { appointmentDate: { gte: monthAgo } } }),
+    prisma.patient.count(),
+    prisma.appointment.count({ where: { status: AppointmentStatus.COMPLETED } }),
+    prisma.appointment.count({ where: { status: AppointmentStatus.CANCELLED } }),
+    prisma.queueEntry.findMany({
+      where: { queueDate: todayStart },
+      select: { estimatedWaitMinutes: true },
+    }),
+    prisma.notification.count(),
+    prisma.notification.count({
+      where: { status: { in: [NotificationStatus.SENT, NotificationStatus.DELIVERED, NotificationStatus.READ] } },
+    }),
+    prisma.emailConversation.count(),
+    prisma.emailConversation.count({ where: { status: 'RESOLVED' } }),
+  ]);
+
+  const avgQueueWaitMinutes =
+    queueEntries.length > 0
+      ? Math.round(
+          queueEntries.reduce((acc, q) => acc + q.estimatedWaitMinutes, 0) / queueEntries.length
+        )
+      : 0;
+
+  return {
+    dailyAppointments,
+    weeklyAppointments,
+    monthlyAppointments,
+    totalPatients,
+    completedAppointments,
+    cancelledAppointments,
+    avgQueueWaitMinutes,
+    notificationDeliveryRate:
+      notificationsTotal > 0 ? Math.round((notificationsDelivered / notificationsTotal) * 100) : 100,
+    emailResolutionRate:
+      emailConversationsTotal > 0
+        ? Math.round((emailConversationsResolved / emailConversationsTotal) * 100)
+        : 100,
+  };
+}
+
+router.get('/summary', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const metrics = await getVerifiedClinicMetrics();
+    res.json({ metrics });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/ai-summary', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const metrics = await getVerifiedClinicMetrics();
+    const startedAt = Date.now();
+
+    const fallbackSummary = `Clinic Overview: ${metrics.dailyAppointments} appointments today, ${metrics.weeklyAppointments} this week, and ${metrics.monthlyAppointments} this month across ${metrics.totalPatients} registered patients. Completion count is ${metrics.completedAppointments} with ${metrics.cancelledAppointments} cancellations, average queue wait of ${metrics.avgQueueWaitMinutes} mins, and ${metrics.notificationDeliveryRate}% notification delivery rate.`;
+
+    if (!openai) {
+      res.json({ metrics, summary: fallbackSummary });
+      return;
+    }
+
+    try {
+      const completion = await openai.chat.completions.create({
+        model: env.OPENAI_MODEL,
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Summarize these verified clinic statistics concisely in 2-3 sentences for the Doctor. Never invent numbers.',
+          },
+          { role: 'user', content: JSON.stringify(metrics) },
+        ],
+      });
+
+      await prisma.aiUsageLog.create({
+        data: {
+          feature: AiFeature.ANALYTICS_SUMMARY,
+          model: env.OPENAI_MODEL,
+          promptTokens: completion.usage?.prompt_tokens ?? 0,
+          completionTokens: completion.usage?.completion_tokens ?? 0,
+          latencyMs: Date.now() - startedAt,
+          status: 'SUCCESS',
+        },
+      });
+
+      res.json({
+        metrics,
+        summary: completion.choices[0].message.content || fallbackSummary,
+      });
+    } catch (aiErr) {
+      console.warn('[AI Analytics Fallback]', (aiErr as Error).message);
+      res.json({ metrics, summary: fallbackSummary });
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

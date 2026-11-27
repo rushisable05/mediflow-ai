@@ -1,0 +1,169 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Stethoscope, Calendar, Search, ShieldCheck, Clock, Video, Users } from 'lucide-react';
+import { apiRequest } from '../../api/client';
+
+interface PublicInfo {
+  clinic: {
+    clinicName: string;
+    address: string;
+    phone: string;
+    supportEmail: string;
+    slotDurationMinutes: number;
+    videoEnabled: boolean;
+  } | null;
+  doctor: {
+    fullName: string;
+    specialization: string;
+    qualifications: string;
+    bio: string | null;
+    consultationFee: number;
+  } | null;
+}
+
+interface QueueSummary {
+  serving: { tokenDisplay: string } | null;
+  waitingCount: number;
+}
+
+export default function HomePage() {
+  const [info, setInfo] = useState<PublicInfo | null>(null);
+  const [queue, setQueue] = useState<QueueSummary | null>(null);
+
+  useEffect(() => {
+    apiRequest<PublicInfo>('/api/clinic/public-info')
+      .then(setInfo)
+      .catch(() => undefined);
+    apiRequest<QueueSummary>('/api/queue/public/status')
+      .then(setQueue)
+      .catch(() => undefined);
+  }, []);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50">
+      <header className="bg-white border-b border-slate-200">
+        <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center">
+              <Stethoscope className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="font-semibold text-lg tracking-tight text-slate-900">
+                {info?.clinic?.clinicName || 'MediFlow AI'}
+              </span>
+              <span className="block text-xs text-slate-500">Single-Doctor Care Clinic</span>
+            </div>
+          </Link>
+          <nav className="flex items-center gap-4 text-sm font-medium">
+            <Link to="/book" className="text-slate-600 hover:text-teal-700">
+              Book Appointment
+            </Link>
+            <Link to="/manage-appointment" className="text-slate-600 hover:text-teal-700">
+              Manage Booking
+            </Link>
+            <Link
+              to="/admin/login"
+              className="px-4 py-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+            >
+              Staff Portal
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-12">
+        <div className="grid lg:grid-cols-3 gap-8 items-start">
+          <div className="lg:col-span-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-medium border border-teal-200 mb-4">
+              No Patient Login Required
+            </span>
+            <h1 className="text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
+              Book Your Clinic Visit in Under 60 Seconds
+            </h1>
+            <p className="mt-4 text-lg text-slate-600 leading-relaxed">
+              Select your preferred date and live time slot for an in-person or secure video
+              consultation. Receive instant booking reference and automated reminders.
+            </p>
+
+            <div className="mt-8 flex flex-wrap gap-4">
+              <Link
+                to="/book"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-teal-600 text-white font-medium hover:bg-teal-700"
+              >
+                <Calendar className="w-4 h-4" />
+                Book Appointment
+              </Link>
+              <Link
+                to="/manage-appointment"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-white text-slate-700 font-medium border border-slate-300 hover:bg-slate-50"
+              >
+                <Search className="w-4 h-4" />
+                Check / Reschedule Booking
+              </Link>
+            </div>
+
+            <div className="mt-10 grid sm:grid-cols-3 gap-4">
+              <div className="bg-white p-4 rounded-xl border border-slate-200">
+                <Clock className="w-5 h-5 text-teal-600 mb-2" />
+                <h3 className="font-semibold text-sm text-slate-900">Live Slot Selection</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Real-time availability synced with doctor hours & leaves.
+                </p>
+              </div>
+              <div className="bg-white p-4 rounded-xl border border-slate-200">
+                <Video className="w-5 h-5 text-teal-600 mb-2" />
+                <h3 className="font-semibold text-sm text-slate-900">Video Consultations</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Private, non-recorded Jitsi rooms tied to your booking.
+                </p>
+              </div>
+              <div className="bg-white p-4 rounded-xl border border-slate-200">
+                <ShieldCheck className="w-5 h-5 text-teal-600 mb-2" />
+                <h3 className="font-semibold text-sm text-slate-900">Privacy First</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  No account needed. Protected by secure booking references.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <aside className="space-y-4">
+            {info?.doctor && (
+              <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+                <p className="text-xs uppercase tracking-wider text-teal-700 font-semibold">
+                  Consulting Physician
+                </p>
+                <h2 className="text-lg font-bold text-slate-900 mt-1">{info.doctor.fullName}</h2>
+                <p className="text-sm text-slate-600">{info.doctor.qualifications}</p>
+                <p className="text-xs text-slate-500 mt-1">{info.doctor.specialization}</p>
+                <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between text-sm">
+                  <span className="text-slate-500">Consultation Fee</span>
+                  <span className="font-semibold text-slate-900">₹{info.doctor.consultationFee}</span>
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Users className="w-4 h-4 text-teal-600" />
+                <span>Live Clinic Queue</span>
+              </div>
+              <div className="mt-3 flex items-center justify-between">
+                <div>
+                  <p className="text-xs text-slate-500">Now Serving</p>
+                  <p className="text-2xl font-bold text-teal-700">
+                    {queue?.serving?.tokenDisplay ?? '—'}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs text-slate-500">Waiting</p>
+                  <p className="text-2xl font-bold text-slate-900">{queue?.waitingCount ?? 0}</p>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </main>
+    </div>
+  );
+}

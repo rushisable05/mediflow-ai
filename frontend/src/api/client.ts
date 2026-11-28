@@ -1,8 +1,9 @@
+const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/$/, '');
 let cachedCsrfToken: string | null = null;
 
 export async function getCsrfToken(): Promise<string> {
   if (cachedCsrfToken) return cachedCsrfToken;
-  const res = await fetch('/api/auth/csrf-token', { credentials: 'include' });
+  const res = await fetch(`${API_BASE}/api/auth/csrf-token`, { credentials: 'include' });
   if (!res.ok) throw new Error('Failed to fetch CSRF token');
   const data = (await res.json()) as { csrfToken: string };
   cachedCsrfToken = data.csrfToken;
@@ -27,7 +28,8 @@ export async function apiRequest<T>(
     headers['x-csrf-token'] = await getCsrfToken();
   }
 
-  const res = await fetch(path, {
+  const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
+  const res = await fetch(url, {
     ...options,
     method,
     headers,
@@ -38,7 +40,7 @@ export async function apiRequest<T>(
     // Refresh CSRF token once if expired
     clearCsrfToken();
     headers['x-csrf-token'] = await getCsrfToken();
-    const retry = await fetch(path, { ...options, method, headers, credentials: 'include' });
+    const retry = await fetch(url, { ...options, method, headers, credentials: 'include' });
     if (!retry.ok) {
       const errBody = (await retry.json().catch(() => ({}))) as { error?: string };
       throw new Error(errBody.error || `Request failed (${retry.status})`);

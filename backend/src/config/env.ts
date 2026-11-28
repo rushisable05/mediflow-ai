@@ -25,6 +25,8 @@ const envSchema = z.object({
   SENDGRID_FROM_EMAIL: z.string().email().default('clinic@example.com'),
   SENDGRID_FROM_NAME: z.string().default('MediFlow Clinic'),
   SENDGRID_INBOUND_WEBHOOK_TOKEN: z.string().optional().default(''),
+  GMAIL_IMAP_USER: z.string().optional().default(''),
+  GMAIL_IMAP_APP_PASSWORD: z.string().optional().default(''),
   SENTRY_DSN_BACKEND: z.string().optional().default(''),
   SENTRY_RELEASE: z.string().default('mediflow-ai@1.0.0'),
   JITSI_DOMAIN: z.string().default('meet.jit.si'),

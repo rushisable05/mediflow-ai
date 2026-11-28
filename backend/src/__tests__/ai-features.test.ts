@@ -3,6 +3,7 @@ import request from 'supertest';
 import { EmailCategory, UrgencyLevel } from '@prisma/client';
 import { createApp } from '../app';
 import { classifyHeuristic, detectEmergency } from '../modules/email/ai-triage.service';
+import { isClinicRelatedEmail } from '../modules/email/imap-sync.service';
 
 const app = createApp();
 
@@ -39,5 +40,31 @@ describe('AI Feature Testing: Appointment Assistant & Email Triage Guardrails', 
     expect(okRes.status).toBe(200);
     expect(typeof okRes.body.reply).toBe('string');
     expect(okRes.body.reply.length).toBeGreaterThan(10);
+  });
+
+  it('filters out promotional/personal emails and only accepts clinic-related emails', () => {
+    expect(
+      isClinicRelatedEmail({
+        fromEmail: 'noreply@github.com',
+        subject: 'Security alert',
+        bodyText: 'New login to your account',
+      })
+    ).toBe(false);
+
+    expect(
+      isClinicRelatedEmail({
+        fromEmail: 'friend@gmail.com',
+        subject: 'Weekend movie plan',
+        bodyText: 'Are we meeting on Saturday?',
+      })
+    ).toBe(false);
+
+    expect(
+      isClinicRelatedEmail({
+        fromEmail: 'patient@gmail.com',
+        subject: 'Feeling not good',
+        bodyText: 'Doctor, I have fever and want to book an appointment.',
+      })
+    ).toBe(true);
   });
 });

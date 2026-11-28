@@ -5,6 +5,7 @@ import { createApp } from './app';
 import { env } from './config/env';
 import { getRedisClient } from './config/redis';
 import { startWorkers } from './workers';
+import { startGmailImapPoller } from './modules/email/imap-sync.service';
 
 const app = createApp();
 
@@ -15,6 +16,8 @@ if (redis) {
   });
   startWorkers();
 }
+
+startGmailImapPoller();
 
 app.listen(env.PORT, () => {
   console.log(`[MediFlow API] Running on http://localhost:${env.PORT} (${env.NODE_ENV})`);

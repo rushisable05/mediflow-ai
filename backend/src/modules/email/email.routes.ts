@@ -19,6 +19,7 @@ import { recordAuditLog } from '../../utils/audit';
 import { enqueueAiTriage } from '../../workers/queues';
 import { sendClinicEmail } from './email.service';
 import { triageInboundEmail } from './ai-triage.service';
+import { syncGmailInbox } from './imap-sync.service';
 
 const router = Router();
 
@@ -263,6 +264,121 @@ router.post(
       });
 
       res.json({ draft: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const doctorReplySchema = z.object({
+  replyBody: z.string().trim().min(2).max(5000),
+});
+
+router.post(
+  '/conversations/:id/reply',
+  requireAuth,
+  requireRole(StaffRole.DOCTOR),
+  doubleCsrfProtection,
+  validateBody(doctorReplySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = String(req.params.id);
+      const { replyBody } = req.body as z.infer<typeof doctorReplySchema>;
+
+      const conv = await prisma.emailConversation.findUnique({ where: { id } });
+      if (!conv) {
+        res.status(404).json({ error: 'Conversation not found' });
+        return;
+      }
+
+      const sendRes = await sendClinicEmail({
+        to: conv.senderEmail,
+        subject: `Re: ${conv.subject}`,
+        text: replyBody,
+        patientId: conv.patientId ?? undefined,
+        eventType: 'DOCTOR_DIRECT_REPLY',
+      });
+
+      const savedMsg = await prisma.emailMessage.create({
+        data: {
+          conversationId: conv.id,
+          direction: EmailDirection.OUTBOUND,
+          fromEmail: env.SENDGRID_FROM_EMAIL,
+          toEmail: conv.senderEmail,
+          subject: `Re: ${conv.subject}`,
+          bodyText: replyBody,
+          deliveryStatus: sendRes.sent ? 'SENT' : 'FAILED',
+        },
+      });
+
+      await prisma.emailConversation.update({
+        where: { id: conv.id },
+        data: { status: ConversationStatus.RESOLVED, lastMessageAt: new Date() },
+      });
+
+      await recordAuditLog({
+        actorUserId: req.session.user!.id,
+        actorRole: StaffRole.DOCTOR,
+        action: 'DOCTOR_EMAIL_REPLY_SENT',
+        resourceType: 'email_conversation',
+        resourceId: conv.id,
+        req,
+      });
+
+      res.status(201).json({ message: savedMsg, sent: sendRes.sent, error: sendRes.error });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete(
+  '/conversations/:id',
+  requireAuth,
+  requireRole(StaffRole.DOCTOR),
+  doubleCsrfProtection,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = String(req.params.id);
+      const conv = await prisma.emailConversation.findUnique({ where: { id } });
+      if (!conv) {
+        res.status(404).json({ error: 'Conversation not found' });
+        return;
+      }
+
+      await prisma.emailConversation.delete({ where: { id } });
+
+      await recordAuditLog({
+        actorUserId: req.session.user!.id,
+        actorRole: StaffRole.DOCTOR,
+        action: 'EMAIL_CONVERSATION_DELETED',
+        resourceType: 'email_conversation',
+        resourceId: id,
+        req,
+      });
+
+      res.json({ message: 'Email conversation deleted' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/sync-inbox',
+  requireAuth,
+  requireRole(StaffRole.DOCTOR),
+  doubleCsrfProtection,
+  async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const result = await syncGmailInbox();
+      if (!result.configured) {
+        res.status(400).json({
+          error: 'Gmail IMAP is not configured. Add GMAIL_IMAP_APP_PASSWORD in backend/.env.',
+        });
+        return;
+      }
+      res.json(result);
     } catch (err) {
       next(err);
     }

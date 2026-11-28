@@ -22,7 +22,7 @@ test.describe('Suite A: Doctor Login & Session Security', () => {
 
   test('rejects invalid password and invalid User ID', async ({ page }) => {
     await page.goto('/admin/login');
-    await page.fill('#userId', DOCTOR_ID);
+    await page.fill('#userId', 'NONEXISTENT-DOC');
     await page.fill('#password', 'WrongPassword999!');
     await page.click('button[type="submit"]');
     await expect(page.getByText(/Invalid User ID or password/i)).toBeVisible();

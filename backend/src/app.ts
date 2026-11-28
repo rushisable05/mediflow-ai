@@ -101,10 +101,13 @@ export function createApp() {
     res.status(404).json({ error: 'Not Found' });
   });
 
-  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('[Unhandled Error]', err.message);
-    res.status(500).json({
-      error: env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message,
+  app.use((err: Error & { statusCode?: number; status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+    const status = err.statusCode ?? err.status ?? 500;
+    if (status >= 500) {
+      console.error('[Unhandled Error]', err.message);
+    }
+    res.status(status).json({
+      error: status >= 500 && env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message,
     });
   });
 

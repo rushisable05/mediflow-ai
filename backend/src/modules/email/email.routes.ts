@@ -11,6 +11,7 @@ import {
 import { z } from 'zod';
 import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
+import { isRedisAvailable } from '../../config/redis';
 import { requireAuth, requireRole } from '../../middleware/auth';
 import { doubleCsrfProtection } from '../../middleware/csrf';
 import { validateBody } from '../../middleware/validate';
@@ -121,12 +122,10 @@ router.post(
         },
       });
 
-      // Run AI triage immediately if Redis worker isn't active, or enqueue
-      if (env.NODE_ENV === 'test') {
-        await triageInboundEmail(savedMessage.id);
-      } else {
+      // Enqueue to BullMQ if Redis is active, otherwise run inline
+      if (env.NODE_ENV !== 'test' && isRedisAvailable()) {
         await enqueueAiTriage({ emailMessageId: savedMessage.id });
-        // Also run inline if Redis is offline in local dev
+      } else {
         await triageInboundEmail(savedMessage.id);
       }
 

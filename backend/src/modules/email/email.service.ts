@@ -32,7 +32,8 @@ export async function sendClinicEmail(input: SendEmailInput): Promise<{ sent: bo
       });
     } catch (err) {
       status = NotificationStatus.FAILED;
-      errorMessage = (err as Error).message;
+      const sgErr = err as { response?: { body?: { errors?: Array<{ message?: string }> } }; message: string };
+      errorMessage = sgErr.response?.body?.errors?.[0]?.message || sgErr.message;
       console.error('[SendGrid Error]', errorMessage);
     }
   } else {

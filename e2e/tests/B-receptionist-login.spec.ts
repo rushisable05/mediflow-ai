@@ -19,7 +19,7 @@ test.describe('Suite B: Receptionist Login & Logout', () => {
 
   test('invalid receptionist credentials show error', async ({ page }) => {
     await page.goto('/admin/login');
-    await page.fill('#userId', REC_ID);
+    await page.fill('#userId', 'UNKNOWN-REC-999');
     await page.fill('#password', 'InvalidPass123!');
     await page.click('button[type="submit"]');
     await expect(page.getByText(/Invalid User ID or password/i)).toBeVisible();

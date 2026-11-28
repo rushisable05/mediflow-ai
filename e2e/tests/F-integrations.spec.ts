@@ -1,11 +1,13 @@
 import { test, expect } from '@playwright/test';
 
+const API = process.env.E2E_API_URL || 'http://localhost:5001';
+
 test.describe('Suite F: External Integrations & Monitoring', () => {
   test('SendGrid inbound webhook accepts email and prevents duplicates', async ({ request }) => {
     const msgId = `<e2e-${Date.now()}@example.com>`;
     const token = process.env.SENDGRID_INBOUND_WEBHOOK_TOKEN || 'dev_inbound_webhook_token';
 
-    const first = await request.post(`/api/email/webhooks/inbound?token=${token}`, {
+    const first = await request.post(`${API}/api/email/webhooks/inbound?token=${token}`, {
       form: {
         from: 'patient.e2e@example.com',
         to: 'clinic@example.com',
@@ -16,7 +18,7 @@ test.describe('Suite F: External Integrations & Monitoring', () => {
     });
     expect(first.status()).toBe(202);
 
-    const duplicate = await request.post(`/api/email/webhooks/inbound?token=${token}`, {
+    const duplicate = await request.post(`${API}/api/email/webhooks/inbound?token=${token}`, {
       form: {
         from: 'patient.e2e@example.com',
         to: 'clinic@example.com',
@@ -30,7 +32,7 @@ test.describe('Suite F: External Integrations & Monitoring', () => {
   });
 
   test('Sentry controlled test endpoint reports error in non-production', async ({ request }) => {
-    const res = await request.get('/api/health/sentry-test');
+    const res = await request.get(`${API}/api/health/sentry-test`);
     expect(res.status()).toBe(500);
   });
 });

@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
 
+const API = process.env.E2E_API_URL || 'http://localhost:5001';
+
 test.describe('Suite D: Appointment Rules & Concurrency', () => {
   test('prevents double booking on simultaneous requests for the same slot', async ({ request }) => {
     const tomorrow = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
-    const slotsRes = await request.get(`/api/appointments/public/slots?date=${tomorrow}`);
+    const slotsRes = await request.get(`${API}/api/appointments/public/slots?date=${tomorrow}`);
     const slotsJson = (await slotsRes.json()) as { slots: Array<{ startTime: string }> };
     test.skip(!slotsJson.slots?.length, 'No available slots on target test date');
 
@@ -25,8 +27,8 @@ test.describe('Suite D: Appointment Rules & Concurrency', () => {
     };
 
     const [resA, resB] = await Promise.all([
-      request.post('/api/appointments/public/book', { data: payloadA }),
-      request.post('/api/appointments/public/book', { data: payloadB }),
+      request.post(`${API}/api/appointments/public/book`, { data: payloadA }),
+      request.post(`${API}/api/appointments/public/book`, { data: payloadB }),
     ]);
 
     const statuses = [resA.status(), resB.status()].sort();
@@ -34,7 +36,7 @@ test.describe('Suite D: Appointment Rules & Concurrency', () => {
   });
 
   test('rejects past dates', async ({ request }) => {
-    const res = await request.get('/api/appointments/public/slots?date=2020-01-01');
+    const res = await request.get(`${API}/api/appointments/public/slots?date=2020-01-01`);
     const json = (await res.json()) as { available: boolean };
     expect(json.available).toBe(false);
   });

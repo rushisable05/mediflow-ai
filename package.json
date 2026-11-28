@@ -1,0 +1,13 @@
+{
+  "name": "mediflow-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MediFlow AI — Single Doctor Clinic Management System",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "test": "npm --prefix backend run test",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build"
+  }
+}

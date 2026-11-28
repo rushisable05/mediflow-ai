@@ -1,6 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import OpenAI from 'openai';
-import { AiFeature, AppointmentStatus, NotificationStatus, StaffRole } from '@prisma/client';
+import {
+  AiFeature,
+  AppointmentStatus,
+  AppointmentType,
+  NotificationStatus,
+  StaffRole,
+} from '@prisma/client';
 import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import { requireAuth, requireRole } from '../../middleware/auth';
@@ -13,7 +19,7 @@ router.use(requireAuth, requireRole(StaffRole.DOCTOR));
 async function getVerifiedClinicMetrics() {
   const now = new Date();
   const todayStart = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
-  const weekAgo = new Date(todayStart.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const weekAgo = new Date(todayStart.getTime() - 6 * 24 * 60 * 60 * 1000);
   const monthAgo = new Date(todayStart.getTime() - 30 * 24 * 60 * 60 * 1000);
 
   const [
@@ -23,6 +29,11 @@ async function getVerifiedClinicMetrics() {
     totalPatients,
     completedAppointments,
     cancelledAppointments,
+    confirmedAppointments,
+    checkedInAppointments,
+    videoAppointments,
+    inPersonAppointments,
+    recentWeekAppointments,
     queueEntries,
     notificationsTotal,
     notificationsDelivered,
@@ -35,6 +46,14 @@ async function getVerifiedClinicMetrics() {
     prisma.patient.count(),
     prisma.appointment.count({ where: { status: AppointmentStatus.COMPLETED } }),
     prisma.appointment.count({ where: { status: AppointmentStatus.CANCELLED } }),
+    prisma.appointment.count({ where: { status: AppointmentStatus.CONFIRMED } }),
+    prisma.appointment.count({ where: { status: AppointmentStatus.CHECKED_IN } }),
+    prisma.appointment.count({ where: { type: AppointmentType.VIDEO } }),
+    prisma.appointment.count({ where: { type: AppointmentType.IN_PERSON } }),
+    prisma.appointment.findMany({
+      where: { appointmentDate: { gte: weekAgo, lte: todayStart } },
+      select: { appointmentDate: true },
+    }),
     prisma.queueEntry.findMany({
       where: { queueDate: todayStart },
       select: { estimatedWaitMinutes: true },
@@ -46,6 +65,17 @@ async function getVerifiedClinicMetrics() {
     prisma.emailConversation.count(),
     prisma.emailConversation.count({ where: { status: 'RESOLVED' } }),
   ]);
+
+  const dailyTrend: Array<{ date: string; label: string; count: number }> = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(todayStart.getTime() - i * 24 * 60 * 60 * 1000);
+    const iso = d.toISOString().slice(0, 10);
+    const label = d.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
+    const count = recentWeekAppointments.filter(
+      (a) => a.appointmentDate.toISOString().slice(0, 10) === iso
+    ).length;
+    dailyTrend.push({ date: iso, label, count });
+  }
 
   const avgQueueWaitMinutes =
     queueEntries.length > 0
@@ -61,6 +91,10 @@ async function getVerifiedClinicMetrics() {
     totalPatients,
     completedAppointments,
     cancelledAppointments,
+    confirmedAppointments,
+    checkedInAppointments,
+    videoAppointments,
+    inPersonAppointments,
     avgQueueWaitMinutes,
     notificationDeliveryRate:
       notificationsTotal > 0 ? Math.round((notificationsDelivered / notificationsTotal) * 100) : 100,
@@ -68,6 +102,7 @@ async function getVerifiedClinicMetrics() {
       emailConversationsTotal > 0
         ? Math.round((emailConversationsResolved / emailConversationsTotal) * 100)
         : 100,
+    dailyTrend,
   };
 }
 

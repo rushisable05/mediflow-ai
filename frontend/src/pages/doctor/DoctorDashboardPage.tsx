@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Users, Calendar, BarChart3, Mail, Clock, Shield, Video } from 'lucide-react';
+import { LogOut, Users, Calendar, BarChart3, Mail, Clock, Shield, Video, Sparkles, RefreshCw } from 'lucide-react';
 import { apiRequest } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 
@@ -12,8 +12,14 @@ interface Metrics {
   totalPatients: number;
   completedAppointments: number;
   cancelledAppointments: number;
+  confirmedAppointments: number;
+  checkedInAppointments: number;
+  videoAppointments: number;
+  inPersonAppointments: number;
   avgQueueWaitMinutes: number;
   notificationDeliveryRate: number;
+  emailResolutionRate: number;
+  dailyTrend: Array<{ date: string; label: string; count: number }>;
 }
 
 interface AppointmentItem {
@@ -226,22 +232,121 @@ export default function DoctorDashboardPage() {
 
         {tab === 'ANALYTICS' && metrics && (
           <div className="space-y-6">
-            <div className="grid sm:grid-cols-4 gap-4">
+            {/* AI Executive Summary Banner */}
+            <div className="bg-gradient-to-r from-slate-900 via-teal-900 to-slate-900 text-white p-6 rounded-2xl shadow-sm">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-2 text-teal-300 text-xs font-semibold uppercase tracking-wider">
+                  <Sparkles className="w-4 h-4" />
+                  <span>AI Clinic Executive Summary</span>
+                </div>
+                <button
+                  onClick={loadAll}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Refresh
+                </button>
+              </div>
+              <p className="mt-3 text-sm sm:text-base text-slate-100 leading-relaxed">{aiSummary}</p>
+            </div>
+
+            {/* KPI Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
               {[
-                ['Today Appointments', metrics.dailyAppointments],
-                ['Monthly Appointments', metrics.monthlyAppointments],
-                ['Total Patients', metrics.totalPatients],
-                ['Delivery Rate', `${metrics.notificationDeliveryRate}%`],
-              ].map(([label, val]) => (
-                <div key={String(label)} className="bg-white p-5 rounded-xl border border-slate-200">
-                  <p className="text-xs text-slate-500">{label}</p>
-                  <p className="text-2xl font-bold text-slate-900 mt-1">{val}</p>
+                ['Today Visits', metrics.dailyAppointments, 'text-teal-700'],
+                ['Last 7 Days', metrics.weeklyAppointments, 'text-slate-900'],
+                ['Last 30 Days', metrics.monthlyAppointments, 'text-slate-900'],
+                ['Total Patients', metrics.totalPatients, 'text-indigo-700'],
+                ['Avg Queue Wait', `${metrics.avgQueueWaitMinutes}m`, 'text-amber-700'],
+                ['Email Delivery', `${metrics.notificationDeliveryRate}%`, 'text-emerald-700'],
+              ].map(([label, val, color]) => (
+                <div key={String(label)} className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+                  <p className="text-xs font-medium text-slate-500">{label}</p>
+                  <p className={`text-2xl font-bold mt-1 ${color}`}>{val}</p>
                 </div>
               ))}
             </div>
-            <div className="bg-white p-6 rounded-xl border border-slate-200">
-              <h2 className="font-semibold text-slate-900 mb-2">AI Executive Summary</h2>
-              <p className="text-sm text-slate-700 leading-relaxed">{aiSummary}</p>
+
+            {/* Visual Charts */}
+            <div className="grid lg:grid-cols-2 gap-6">
+              {/* 7-Day Trend Bar Chart */}
+              <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+                <h2 className="font-semibold text-slate-900 text-sm mb-4">
+                  7-Day Appointment Trend
+                </h2>
+                <div className="h-44 flex items-end gap-3 pt-4">
+                  {(() => {
+                    const maxCount = Math.max(1, ...(metrics.dailyTrend || []).map((d) => d.count));
+                    return (metrics.dailyTrend || []).map((d) => {
+                      const heightPct = Math.max(10, Math.round((d.count / maxCount) * 100));
+                      return (
+                        <div key={d.date} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                          <span className="text-xs font-semibold text-slate-700">{d.count}</span>
+                          <div
+                            className="w-full max-w-[36px] rounded-t-md bg-teal-600 transition-all"
+                            style={{ height: `${heightPct}%` }}
+                            title={`${d.date}: ${d.count} appointments`}
+                          />
+                          <span className="text-[11px] text-slate-500">{d.label}</span>
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
+              </div>
+
+              {/* Status & Consultation Mode Breakdown */}
+              <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-5">
+                <h2 className="font-semibold text-slate-900 text-sm">
+                  Appointment Status & Consultation Mode
+                </h2>
+
+                <div className="space-y-3">
+                  {(() => {
+                    const total = Math.max(
+                      1,
+                      metrics.completedAppointments +
+                        metrics.confirmedAppointments +
+                        metrics.checkedInAppointments +
+                        metrics.cancelledAppointments
+                    );
+                    const rows = [
+                      ['Completed', metrics.completedAppointments, 'bg-emerald-500'],
+                      ['Confirmed', metrics.confirmedAppointments, 'bg-teal-600'],
+                      ['Checked-In', metrics.checkedInAppointments, 'bg-amber-500'],
+                      ['Cancelled', metrics.cancelledAppointments, 'bg-rose-500'],
+                    ] as const;
+                    return rows.map(([label, count, barColor]) => (
+                      <div key={label} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-600 font-medium">{label}</span>
+                          <span className="font-semibold text-slate-900">{count}</span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full ${barColor} rounded-full`}
+                            style={{ width: `${Math.round((count / total) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ));
+                  })()}
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-3 text-xs">
+                  <div className="bg-slate-50 p-3 rounded-lg">
+                    <span className="text-slate-500 block">In-Person Visits</span>
+                    <span className="text-lg font-bold text-slate-900">
+                      {metrics.inPersonAppointments}
+                    </span>
+                  </div>
+                  <div className="bg-indigo-50 p-3 rounded-lg">
+                    <span className="text-indigo-700 block">Video Consultations</span>
+                    <span className="text-lg font-bold text-indigo-900">
+                      {metrics.videoAppointments}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}

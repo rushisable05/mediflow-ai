@@ -40,8 +40,8 @@ export default function HomePage() {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
-      <header className="bg-white border-b border-slate-200">
+    <div className="min-h-screen flex flex-col relative bg-slate-50">
+      <header className="relative z-10 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center">
@@ -71,7 +71,15 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-12">
+      <main className="relative flex-1 flex items-center">
+        {/* Background Clinic Image + Soft Readability Overlay */}
+        <div
+          className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+          style={{ backgroundImage: "url('/clinic-bg.jpg')" }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-white/92 via-white/82 to-teal-50/70" />
+
+        <div className="relative z-10 max-w-6xl w-full mx-auto px-6 py-12">
         <div className="grid lg:grid-cols-3 gap-8 items-start">
           <div className="lg:col-span-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-medium border border-teal-200 mb-4">
@@ -103,21 +111,21 @@ export default function HomePage() {
             </div>
 
             <div className="mt-10 grid sm:grid-cols-3 gap-4">
-              <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <div className="bg-white/90 backdrop-blur-sm p-4 rounded-xl border border-slate-200/90 shadow-xs">
                 <Clock className="w-5 h-5 text-teal-600 mb-2" />
                 <h3 className="font-semibold text-sm text-slate-900">Live Slot Selection</h3>
                 <p className="text-xs text-slate-500 mt-1">
                   Real-time availability synced with doctor hours & leaves.
                 </p>
               </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <div className="bg-white/90 backdrop-blur-sm p-4 rounded-xl border border-slate-200/90 shadow-xs">
                 <Video className="w-5 h-5 text-teal-600 mb-2" />
                 <h3 className="font-semibold text-sm text-slate-900">Video Consultations</h3>
                 <p className="text-xs text-slate-500 mt-1">
                   Private, non-recorded Jitsi rooms tied to your booking.
                 </p>
               </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <div className="bg-white/90 backdrop-blur-sm p-4 rounded-xl border border-slate-200/90 shadow-xs">
                 <ShieldCheck className="w-5 h-5 text-teal-600 mb-2" />
                 <h3 className="font-semibold text-sm text-slate-900">Privacy First</h3>
                 <p className="text-xs text-slate-500 mt-1">
@@ -129,7 +137,7 @@ export default function HomePage() {
 
           <aside className="space-y-4">
             {info?.doctor && (
-              <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+              <div className="bg-white/92 backdrop-blur-md border border-slate-200/90 rounded-xl p-5 shadow-sm">
                 <p className="text-xs uppercase tracking-wider text-teal-700 font-semibold">
                   Consulting Physician
                 </p>
@@ -143,7 +151,7 @@ export default function HomePage() {
               </div>
             )}
 
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+            <div className="bg-white/92 backdrop-blur-md border border-slate-200/90 rounded-xl p-5 shadow-sm">
               <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                 <Users className="w-4 h-4 text-teal-600" />
                 <span>Live Clinic Queue</span>
@@ -162,6 +170,7 @@ export default function HomePage() {
               </div>
             </div>
           </aside>
+        </div>
         </div>
       </main>
     </div>

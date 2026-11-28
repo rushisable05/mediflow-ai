@@ -96,38 +96,56 @@ export default function DoctorDashboardPage() {
   const [leaveDate, setLeaveDate] = useState('');
   const [leaveReason, setLeaveReason] = useState('');
   const [doctorReplies, setDoctorReplies] = useState<Record<string, string>>({});
+  const [showArchived, setShowArchived] = useState(false);
 
   const loadAll = async () => {
-    const results = await Promise.allSettled([
-      apiRequest<{ metrics: Metrics; summary: string }>('/api/analytics/ai-summary'),
-      apiRequest<{ appointments: AppointmentItem[] }>('/api/appointments'),
-      apiRequest<{ entries: QueueItem[] }>('/api/queue/today'),
-      apiRequest<{ staff: StaffItem[] }>('/api/staff'),
-      apiRequest<{ leaves: LeaveItem[] }>('/api/clinic/leaves'),
-      apiRequest<{ conversations: EmailConv[] }>('/api/email/conversations'),
-    ]);
+    // Load fast DB metrics immediately so the first screen renders without waiting on AI
+    apiRequest<{ metrics: Metrics }>('/api/analytics/summary')
+      .then((res) => {
+        setMetrics(res.metrics);
+        setAiSummary((prev) =>
+          prev ||
+          `Clinic Overview: ${res.metrics.dailyAppointments} appointments today, ${res.metrics.weeklyAppointments} this week, and ${res.metrics.monthlyAppointments} this month across ${res.metrics.totalPatients} registered patients.`
+        );
+      })
+      .catch((err) => setStatusMsg((err as Error).message));
 
-    if (results[0].status === 'fulfilled') {
-      setMetrics(results[0].value.metrics);
-      setAiSummary(results[0].value.summary);
-    }
-    if (results[1].status === 'fulfilled') setAppointments(results[1].value.appointments);
-    if (results[2].status === 'fulfilled') setQueue(results[2].value.entries);
-    if (results[3].status === 'fulfilled') setStaff(results[3].value.staff);
-    if (results[4].status === 'fulfilled') setLeaves(results[4].value.leaves);
-    if (results[5].status === 'fulfilled') setConversations(results[5].value.conversations);
+    // Fetch AI summary and remaining tabs independently
+    apiRequest<{ metrics: Metrics; summary: string }>('/api/analytics/ai-summary')
+      .then((res) => {
+        setMetrics(res.metrics);
+        setAiSummary(res.summary);
+      })
+      .catch(() => undefined);
 
-    const firstRejected = results.find((r) => r.status === 'rejected') as
-      | PromiseRejectedResult
-      | undefined;
-    if (firstRejected) {
-      setStatusMsg((firstRejected.reason as Error).message);
-    }
+    apiRequest<{ appointments: AppointmentItem[] }>(
+      `/api/appointments${showArchived ? '?includeArchived=true' : ''}`
+    )
+      .then((res) => setAppointments(res.appointments))
+      .catch(() => undefined);
+
+    apiRequest<{ entries: QueueItem[] }>(
+      `/api/queue/today${showArchived ? '?includeArchived=true' : ''}`
+    )
+      .then((res) => setQueue(res.entries))
+      .catch(() => undefined);
+
+    apiRequest<{ staff: StaffItem[] }>('/api/staff')
+      .then((res) => setStaff(res.staff))
+      .catch(() => undefined);
+
+    apiRequest<{ leaves: LeaveItem[] }>('/api/clinic/leaves')
+      .then((res) => setLeaves(res.leaves))
+      .catch(() => undefined);
+
+    apiRequest<{ conversations: EmailConv[] }>('/api/email/conversations')
+      .then((res) => setConversations(res.conversations))
+      .catch(() => undefined);
   };
 
   useEffect(() => {
     loadAll();
-  }, []);
+  }, [showArchived]);
 
   const handleCallNext = async () => {
     const res = await apiRequest<{ serving: QueueItem | null; message?: string }>(
@@ -375,44 +393,89 @@ export default function DoctorDashboardPage() {
         )}
 
         {tab === 'APPOINTMENTS' && (
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Ref</th>
-                  <th className="px-4 py-3">Patient</th>
-                  <th className="px-4 py-3">Date & Time</th>
-                  <th className="px-4 py-3">Mode</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {appointments.map((a) => (
-                  <tr key={a.id}>
-                    <td className="px-4 py-3 font-mono text-xs">{a.bookingReference}</td>
-                    <td className="px-4 py-3">{a.patient.fullName}</td>
-                    <td className="px-4 py-3">
-                      {a.appointmentDate.slice(0, 10)} · {a.startTime}
-                    </td>
-                    <td className="px-4 py-3">{a.type}</td>
-                    <td className="px-4 py-3 font-medium">{a.status}</td>
-                    <td className="px-4 py-3 flex gap-2">
-                      {a.type === 'VIDEO' && a.videoSession && (
-                        <a
-                          href={`https://meet.jit.si/${a.videoSession.roomName}#config.disableRecord=true`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600 text-white text-xs"
-                        >
-                          <Video className="w-3 h-3" /> Join Video
-                        </a>
-                      )}
-                    </td>
+          <div className="space-y-3">
+            <div className="flex justify-between items-center bg-white px-4 py-3 rounded-xl border border-slate-200">
+              <p className="text-xs text-slate-500">
+                Completed &amp; cancelled appointments auto-hide after 10 minutes (saved permanently in DB).
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowArchived((v) => !v)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {showArchived ? 'Hide Old Completed' : 'Show Full DB History'}
+              </button>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Ref</th>
+                    <th className="px-4 py-3">Patient</th>
+                    <th className="px-4 py-3">Date & Time</th>
+                    <th className="px-4 py-3">Mode</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {appointments.map((a) => (
+                    <tr key={a.id}>
+                      <td className="px-4 py-3 font-mono text-xs">{a.bookingReference}</td>
+                      <td className="px-4 py-3">{a.patient.fullName}</td>
+                      <td className="px-4 py-3">
+                        {a.appointmentDate.slice(0, 10)} · {a.startTime}
+                      </td>
+                      <td className="px-4 py-3">{a.type}</td>
+                      <td className="px-4 py-3 font-medium">{a.status}</td>
+                      <td className="px-4 py-3 flex flex-wrap gap-2">
+                        {a.type === 'VIDEO' && a.videoSession && a.status !== 'COMPLETED' && a.status !== 'CANCELLED' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await apiRequest<{ jitsiUrl: string; patientNotified: boolean }>(
+                                  `/api/video/doctor/${a.id}/start`,
+                                  { method: 'POST' }
+                                );
+                                setStatusMsg(
+                                  res.patientNotified
+                                    ? `Video room started — join link emailed to ${a.patient.fullName}!`
+                                    : 'Video room started.'
+                                );
+                                window.open(res.jitsiUrl, '_blank', 'noopener,noreferrer');
+                                loadAll();
+                              } catch (err) {
+                                setStatusMsg((err as Error).message);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600 text-white text-xs hover:bg-indigo-700"
+                          >
+                            <Video className="w-3 h-3" /> Join Video & Notify Patient
+                          </button>
+                        )}
+                        {(a.status === 'CONFIRMED' || a.status === 'CHECKED_IN' || a.status === 'IN_PROGRESS') && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiRequest(`/api/appointments/${a.id}/status`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ status: 'COMPLETED' }),
+                              });
+                              setStatusMsg(`Marked ${a.bookingReference} as COMPLETED (will auto-hide in 10 mins).`);
+                              loadAll();
+                            }}
+                            className="px-2.5 py-1 rounded bg-emerald-600 text-white text-xs hover:bg-emerald-700"
+                          >
+                            Mark Complete
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 

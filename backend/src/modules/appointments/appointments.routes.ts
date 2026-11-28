@@ -210,6 +210,7 @@ router.post(
         appointmentDate: data.appointmentDate,
         startTime: data.startTime,
         videoJoinToken: created.videoSession?.patientJoinToken,
+        videoRoomName: created.videoSession?.roomName,
       });
 
       res.status(201).json({
@@ -477,9 +478,18 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const dateStr = req.query.date ? String(req.query.date) : undefined;
+      const includeArchived = req.query.includeArchived === 'true';
       const where: Prisma.AppointmentWhereInput = {};
       if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
         where.appointmentDate = new Date(`${dateStr}T00:00:00.000Z`);
+      }
+
+      if (!includeArchived) {
+        const cutoff = new Date(Date.now() - 10 * 60 * 1000); // 10 minutes
+        where.OR = [
+          { status: { notIn: [AppointmentStatus.COMPLETED, AppointmentStatus.CANCELLED] } },
+          { updatedAt: { gte: cutoff } },
+        ];
       }
 
       const appointments = await prisma.appointment.findMany({

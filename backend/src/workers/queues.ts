@@ -18,6 +18,7 @@ export interface NotificationJobPayload {
   appointmentDate?: string;
   startTime?: string;
   videoJoinToken?: string;
+  videoRoomName?: string;
   tokenDisplay?: string;
   customSubject?: string;
   customBody?: string;

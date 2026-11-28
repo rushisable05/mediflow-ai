@@ -4,7 +4,9 @@ import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import { getAvailableSlotsForDate, TimeSlot } from '../appointments/slots.service';
 
-const openai = env.OPENAI_API_KEY ? new OpenAI({ apiKey: env.OPENAI_API_KEY }) : null;
+const openai = env.OPENAI_API_KEY
+  ? new OpenAI({ apiKey: env.OPENAI_API_KEY, maxRetries: 0, timeout: 4000 })
+  : null;
 
 export interface AiChatResult {
   reply: string;

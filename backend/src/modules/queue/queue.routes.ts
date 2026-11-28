@@ -47,11 +47,22 @@ router.get('/public/status', async (_req: Request, res: Response, next: NextFunc
 
 router.use(requireAuth, requireRole(StaffRole.DOCTOR, StaffRole.RECEPTIONIST));
 
-router.get('/today', async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/today', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const queueDate = todayDateOnly();
+    const includeArchived = req.query.includeArchived === 'true';
+    const cutoff = new Date(Date.now() - 10 * 60 * 1000);
+
     const entries = await prisma.queueEntry.findMany({
-      where: { queueDate },
+      where: includeArchived
+        ? { queueDate }
+        : {
+            queueDate,
+            OR: [
+              { status: { in: [QueueStatus.WAITING, QueueStatus.SERVING] } },
+              { updatedAt: { gte: cutoff } },
+            ],
+          },
       orderBy: { tokenNumber: 'asc' },
       include: {
         patient: { select: { id: true, fullName: true, phone: true } },

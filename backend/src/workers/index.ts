@@ -1,4 +1,5 @@
 import { Worker } from 'bullmq';
+import { env } from '../config/env';
 import { getRedisClient } from '../config/redis';
 import { sendClinicEmail } from '../modules/email/email.service';
 import { triageInboundEmail } from '../modules/email/ai-triage.service';
@@ -23,9 +24,20 @@ export function startWorkers(): void {
           AI_SUPPORT_REPLY: data.customSubject || 'MediFlow Clinic Support',
         };
 
+        const videoLink =
+          data.videoJoinToken && data.bookingReference
+            ? `\n\nDirect Video Room (Mobile & Desktop HTTPS):\nhttps://${env.JITSI_DOMAIN}/${
+                data.videoRoomName || ''
+              }#config.disableRecord=true\n\nClinic Portal Video Link:\n${
+                env.FRONTEND_URL
+              }/video-join?ref=${encodeURIComponent(
+                data.bookingReference
+              )}&token=${encodeURIComponent(data.videoJoinToken)}`
+            : '';
+
         const body =
           data.customBody ||
-          `Hello ${data.fullName},\n\nUpdate for booking ${data.bookingReference ?? data.tokenDisplay ?? ''}: ${data.eventType.replace(/_/g, ' ')} on ${data.appointmentDate ?? ''} at ${data.startTime ?? ''}.${data.videoJoinToken ? `\nVideo Join Token: ${data.videoJoinToken}` : ''}\n\nThank you,\nMediFlow Care Clinic`;
+          `Hello ${data.fullName},\n\nUpdate for booking ${data.bookingReference ?? data.tokenDisplay ?? ''}: ${data.eventType.replace(/_/g, ' ')} on ${data.appointmentDate ?? ''} at ${data.startTime ?? ''}.${videoLink}\n\nThank you,\nMediFlow Care Clinic`;
 
         await sendClinicEmail({
           to: data.email,

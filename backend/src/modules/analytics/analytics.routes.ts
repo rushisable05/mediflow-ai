@@ -12,7 +12,10 @@ import { prisma } from '../../config/prisma';
 import { requireAuth, requireRole } from '../../middleware/auth';
 
 const router = Router();
-const openai = env.OPENAI_API_KEY ? new OpenAI({ apiKey: env.OPENAI_API_KEY }) : null;
+const openai = env.OPENAI_API_KEY
+  ? new OpenAI({ apiKey: env.OPENAI_API_KEY, maxRetries: 0, timeout: 4000 })
+  : null;
+let aiQuotaCooldownUntil = 0;
 
 router.use(requireAuth, requireRole(StaffRole.DOCTOR));
 
@@ -122,7 +125,7 @@ router.get('/ai-summary', async (_req: Request, res: Response, next: NextFunctio
 
     const fallbackSummary = `Clinic Overview: ${metrics.dailyAppointments} appointments today, ${metrics.weeklyAppointments} this week, and ${metrics.monthlyAppointments} this month across ${metrics.totalPatients} registered patients. Completion count is ${metrics.completedAppointments} with ${metrics.cancelledAppointments} cancellations, average queue wait of ${metrics.avgQueueWaitMinutes} mins, and ${metrics.notificationDeliveryRate}% notification delivery rate.`;
 
-    if (!openai) {
+    if (!openai || Date.now() < aiQuotaCooldownUntil) {
       res.json({ metrics, summary: fallbackSummary });
       return;
     }
@@ -156,7 +159,12 @@ router.get('/ai-summary', async (_req: Request, res: Response, next: NextFunctio
         summary: completion.choices[0].message.content || fallbackSummary,
       });
     } catch (aiErr) {
-      console.warn('[AI Analytics Fallback]', (aiErr as Error).message);
+      const msg = (aiErr as Error).message || '';
+      if (msg.includes('429') || msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('credit')) {
+        // Skip OpenAI retries for 10 minutes when billing credits are exhausted
+        aiQuotaCooldownUntil = Date.now() + 10 * 60 * 1000;
+      }
+      console.warn('[AI Analytics Fallback]', msg);
       res.json({ metrics, summary: fallbackSummary });
     }
   } catch (err) {

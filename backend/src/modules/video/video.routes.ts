@@ -4,6 +4,7 @@ import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import { requireAuth, requireRole } from '../../middleware/auth';
 import { doubleCsrfProtection } from '../../middleware/csrf';
+import { sendClinicEmail } from '../email/email.service';
 
 const router = Router();
 
@@ -89,8 +90,34 @@ router.post(
       const session = await prisma.videoSession.update({
         where: { appointmentId: String(req.params.appointmentId) },
         data: { status: VideoSessionStatus.ACTIVE, startedAt: new Date() },
+        include: {
+          appointment: {
+            include: {
+              patient: { select: { id: true, fullName: true, email: true } },
+            },
+          },
+        },
       });
-      res.json({ session });
+
+      const joinUrl = `${env.FRONTEND_URL}/video-join?ref=${encodeURIComponent(
+        session.appointment.bookingReference
+      )}&token=${encodeURIComponent(session.patientJoinToken)}`;
+      const directMobileUrl = `https://${env.JITSI_DOMAIN}/${session.roomName}#config.disableRecord=true`;
+
+      const emailRes = await sendClinicEmail({
+        to: session.appointment.patient.email,
+        subject: `Doctor Has Joined — Join Video Consultation (${session.appointment.bookingReference})`,
+        text: `Hello ${session.appointment.patient.fullName},\n\n${req.session.user!.fullName} has started your video consultation and is waiting for you.\n\nJoin directly on Mobile or Desktop (HTTPS):\n${directMobileUrl}\n\nOr via Clinic Portal:\n${joinUrl}\n\nThank you,\nMediFlow Care Clinic`,
+        patientId: session.appointment.patient.id,
+        appointmentId: session.appointmentId,
+        eventType: 'VIDEO_DOCTOR_JOINED',
+      });
+
+      res.json({
+        session,
+        jitsiUrl: `https://${env.JITSI_DOMAIN}/${session.roomName}#config.disableRecord=true`,
+        patientNotified: emailRes.sent,
+      });
     } catch (err) {
       next(err);
     }

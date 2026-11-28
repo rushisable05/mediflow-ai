@@ -6,7 +6,7 @@ dotenv.config();
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(5001),
-  FRONTEND_URL: z.string().url().default('http://localhost:5173'),
+  FRONTEND_URL: z.string().min(1).default('http://localhost:5173'),
   DATABASE_URL: z
     .string()
     .default('postgresql://mediflow:mediflow_secret@localhost:5432/mediflow_db?schema=public'),

@@ -1,13 +1,16 @@
 import { doubleCsrf } from 'csrf-csrf';
 import { env } from '../config/env';
 
+const isCrossSiteProd =
+  env.NODE_ENV === 'production' && env.FRONTEND_URL.startsWith('https://');
+
 const { generateToken, doubleCsrfProtection } = doubleCsrf({
   getSecret: () => env.CSRF_SECRET,
-  cookieName: env.NODE_ENV === 'production' ? '__Host-mediflow.csrf' : 'mediflow.csrf',
+  cookieName: isCrossSiteProd ? '__Host-mediflow.csrf' : 'mediflow.csrf',
   cookieOptions: {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
+    sameSite: isCrossSiteProd ? 'none' : 'lax',
+    secure: isCrossSiteProd,
     path: '/',
   },
   size: 64,

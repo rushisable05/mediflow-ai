@@ -27,9 +27,16 @@ export function createApp() {
   app.set('trust proxy', 1);
 
   app.use(helmet());
+  const allowedOrigins = env.FRONTEND_URL.split(',').map((u) => u.trim());
   app.use(
     cors({
-      origin: env.FRONTEND_URL,
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error('CORS blocked'));
+        }
+      },
       credentials: true,
     })
   );
@@ -37,6 +44,8 @@ export function createApp() {
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
+  const isCrossSiteProd =
+    env.NODE_ENV === 'production' && env.FRONTEND_URL.startsWith('https://');
   const redis = getRedisClient();
   const sessionConfig: session.SessionOptions = {
     name: 'mediflow.sid',
@@ -46,8 +55,8 @@ export function createApp() {
     rolling: true,
     cookie: {
       httpOnly: true,
-      sameSite: 'lax',
-      secure: env.NODE_ENV === 'production',
+      sameSite: isCrossSiteProd ? 'none' : 'lax',
+      secure: isCrossSiteProd,
       maxAge: 8 * 60 * 60 * 1000, // 8 hours
     },
   };

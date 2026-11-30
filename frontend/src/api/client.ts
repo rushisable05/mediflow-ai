@@ -1,4 +1,9 @@
-const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/$/, '');
+const envApiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '').replace(/\/$/, '');
+const API_BASE =
+  envApiBase ||
+  (typeof window !== 'undefined' && window.location.hostname.endsWith('vercel.app')
+    ? 'https://mediflow-ai-dxxx.onrender.com'
+    : '');
 let cachedCsrfToken: string | null = null;
 
 export async function getCsrfToken(): Promise<string> {

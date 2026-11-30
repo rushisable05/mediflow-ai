@@ -12,6 +12,7 @@ export interface SlotAvailabilityResult {
   reason?: string;
   slotDurationMinutes: number;
   slots: TimeSlot[];
+  bookedSlots?: string[];
 }
 
 export function timeToMinutes(hhmm: string): number {
@@ -182,5 +183,6 @@ export async function getAvailableSlotsForDate(dateStr: string): Promise<SlotAva
     reason: availableSlots.length === 0 ? 'No remaining slots available for this date.' : undefined,
     slotDurationMinutes: slotDuration,
     slots: availableSlots,
+    bookedSlots: Array.from(bookedTimes),
   };
 }

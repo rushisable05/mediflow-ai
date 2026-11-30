@@ -15,6 +15,7 @@ interface SlotsResponse {
   reason?: string;
   slotDurationMinutes: number;
   slots: Slot[];
+  bookedSlots?: string[];
 }
 
 interface BookingResult {
@@ -50,13 +51,17 @@ export default function BookAppointmentPage() {
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<BookingResult | null>(null);
 
-  useEffect(() => {
+  const fetchSlots = (targetDate: string) => {
     setLoadingSlots(true);
     setSelectedSlot('');
-    apiRequest<SlotsResponse>(`/api/appointments/public/slots?date=${date}`)
+    apiRequest<SlotsResponse>(`/api/appointments/public/slots?date=${targetDate}`)
       .then(setSlotsData)
       .catch((err) => setError((err as Error).message))
       .finally(() => setLoadingSlots(false));
+  };
+
+  useEffect(() => {
+    fetchSlots(date);
   }, [date]);
 
   const handleReview = (e: React.FormEvent) => {
@@ -95,6 +100,7 @@ export default function BookAppointmentPage() {
     } catch (err) {
       setError((err as Error).message);
       setStep('FORM');
+      fetchSlots(date);
     } finally {
       setSubmitting(false);
     }
@@ -311,22 +317,43 @@ export default function BookAppointmentPage() {
                     </label>
                     {loadingSlots ? (
                       <p className="text-sm text-slate-500">Loading available slots...</p>
-                    ) : slotsData && slotsData.available ? (
-                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                        {slotsData.slots.map((slot) => (
-                          <button
-                            key={slot.startTime}
-                            type="button"
-                            onClick={() => setSelectedSlot(slot.startTime)}
-                            className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${
-                              selectedSlot === slot.startTime
-                                ? 'bg-teal-600 text-white border-teal-600'
-                                : 'bg-white text-slate-700 border-slate-300 hover:border-teal-500'
-                            }`}
-                          >
-                            {slot.startTime}
-                          </button>
-                        ))}
+                    ) : slotsData && (slotsData.available || (slotsData.bookedSlots?.length ?? 0) > 0) ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                          {slotsData.slots.map((slot) => (
+                            <button
+                              key={slot.startTime}
+                              type="button"
+                              onClick={() => setSelectedSlot(slot.startTime)}
+                              className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${
+                                selectedSlot === slot.startTime
+                                  ? 'bg-teal-600 text-white border-teal-600'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:border-teal-500'
+                              }`}
+                            >
+                              {slot.startTime}
+                            </button>
+                          ))}
+                        </div>
+                        {slotsData.bookedSlots && slotsData.bookedSlots.length > 0 && (
+                          <div className="pt-2 border-t border-slate-100">
+                            <p className="text-[11px] font-medium text-slate-400 mb-1.5">
+                              Already Booked (Unavailable)
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {slotsData.bookedSlots.map((bTime) => (
+                                <button
+                                  key={bTime}
+                                  type="button"
+                                  disabled
+                                  className="py-1 px-2.5 rounded-md border border-slate-200 bg-slate-100 text-slate-400 text-xs line-through cursor-not-allowed"
+                                >
+                                  {bTime} · Booked
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">

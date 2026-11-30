@@ -224,9 +224,9 @@ export default function DoctorDashboardPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
+      <header className="bg-slate-900 text-white px-4 sm:px-6 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="font-bold text-lg">MediFlow AI — Doctor Admin Portal</h1>
+          <h1 className="font-bold text-base sm:text-lg">MediFlow AI — Doctor Admin Portal</h1>
           <p className="text-xs text-slate-300">
             Signed in as {user?.fullName} ({user?.userId})
           </p>
@@ -239,7 +239,7 @@ export default function DoctorDashboardPage() {
         </button>
       </header>
 
-      <div className="max-w-7xl mx-auto px-6 py-6">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
         <div className="flex flex-wrap gap-2 mb-6">
           {(
             [
@@ -254,13 +254,13 @@ export default function DoctorDashboardPage() {
             <button
               key={key}
               onClick={() => setTab(key)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium ${
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium ${
                 tab === key
                   ? 'bg-teal-600 text-white'
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
               }`}
             >
-              <Icon className="w-4 h-4" /> {label}
+              <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> {label}
             </button>
           ))}
         </div>
@@ -406,8 +406,8 @@ export default function DoctorDashboardPage() {
                 {showArchived ? 'Hide Old Completed' : 'Show Full DB History'}
               </button>
             </div>
-            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-              <table className="w-full text-sm text-left">
+            <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+              <table className="w-full min-w-[640px] text-sm text-left">
                 <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-4 py-3">Ref</th>
@@ -614,7 +614,7 @@ export default function DoctorDashboardPage() {
                     <label className="block text-xs font-semibold text-slate-700">
                       Doctor Direct Reply (to {conv.senderEmail})
                     </label>
-                    <div className="flex gap-2 items-start">
+                    <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-start">
                       <textarea
                         rows={2}
                         value={doctorReplies[conv.id] || ''}
@@ -622,7 +622,7 @@ export default function DoctorDashboardPage() {
                           setDoctorReplies((prev) => ({ ...prev, [conv.id]: e.target.value }))
                         }
                         placeholder="Write your clinical or personal reply here..."
-                        className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                        className="w-full sm:flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                       />
                       <button
                         type="button"
@@ -729,8 +729,8 @@ export default function DoctorDashboardPage() {
               </button>
             </form>
 
-            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-              <table className="w-full text-sm text-left">
+            <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+              <table className="w-full min-w-[640px] text-sm text-left">
                 <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-4 py-3">User ID</th>

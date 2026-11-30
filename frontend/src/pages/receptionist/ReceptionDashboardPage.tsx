@@ -95,9 +95,9 @@ export default function ReceptionDashboardPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="bg-teal-800 text-white px-6 py-4 flex items-center justify-between">
+      <header className="bg-teal-800 text-white px-4 sm:px-6 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="font-bold text-lg">MediFlow AI — Receptionist Desk</h1>
+          <h1 className="font-bold text-base sm:text-lg">MediFlow AI — Receptionist Desk</h1>
           <p className="text-xs text-teal-100">
             {user?.fullName} ({user?.userId})
           </p>
@@ -110,7 +110,7 @@ export default function ReceptionDashboardPage() {
         </button>
       </header>
 
-      <div className="max-w-6xl mx-auto px-6 py-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
         <div className="flex flex-wrap gap-2 mb-6">
           {(
             [
@@ -141,8 +141,8 @@ export default function ReceptionDashboardPage() {
         )}
 
         {tab === 'APPOINTMENTS' && (
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <table className="w-full text-sm text-left">
+          <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+            <table className="w-full min-w-[540px] text-sm text-left">
               <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Ref</th>
@@ -244,8 +244,8 @@ export default function ReceptionDashboardPage() {
         )}
 
         {tab === 'NOTIFICATIONS' && (
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <table className="w-full text-sm text-left">
+          <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+            <table className="w-full min-w-[480px] text-sm text-left">
               <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Patient</th>

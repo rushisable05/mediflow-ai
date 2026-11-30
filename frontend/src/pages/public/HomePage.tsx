@@ -42,28 +42,28 @@ export default function HomePage() {
   return (
     <div className="min-h-screen flex flex-col relative bg-slate-50">
       <header className="relative z-10 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-        <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-3">
           <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center">
+            <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
               <Stethoscope className="w-5 h-5" />
             </div>
             <div>
-              <span className="font-semibold text-lg tracking-tight text-slate-900">
+              <span className="font-semibold text-base sm:text-lg tracking-tight text-slate-900">
                 {info?.clinic?.clinicName || 'MediFlow AI'}
               </span>
-              <span className="block text-xs text-slate-500">Single-Doctor Care Clinic</span>
+              <span className="block text-[11px] sm:text-xs text-slate-500">Single-Doctor Care Clinic</span>
             </div>
           </Link>
-          <nav className="flex items-center gap-4 text-sm font-medium">
+          <nav className="flex items-center gap-3 sm:gap-4 text-xs sm:text-sm font-medium">
             <Link to="/book" className="text-slate-600 hover:text-teal-700">
-              Book Appointment
+              Book
             </Link>
             <Link to="/manage-appointment" className="text-slate-600 hover:text-teal-700">
-              Manage Booking
+              Manage
             </Link>
             <Link
               to="/admin/login"
-              className="px-4 py-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800"
+              className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg bg-slate-900 text-white hover:bg-slate-800"
             >
               Staff Portal
             </Link>

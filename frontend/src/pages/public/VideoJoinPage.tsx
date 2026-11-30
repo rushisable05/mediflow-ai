@@ -78,7 +78,7 @@ export default function VideoJoinPage() {
                 info.displayName
               )}"&config.disableRecord=true&config.prejoinPageEnabled=false`}
               allow="camera; microphone; fullscreen; display-capture"
-              className="w-full h-[640px] rounded-xl border border-slate-700 bg-black"
+              className="w-full h-[70vh] sm:h-[640px] rounded-xl border border-slate-700 bg-black"
             />
           </div>
         ) : (

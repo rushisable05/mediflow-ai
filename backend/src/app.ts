@@ -27,14 +27,22 @@ export function createApp() {
   app.set('trust proxy', 1);
 
   app.use(helmet());
-  const allowedOrigins = env.FRONTEND_URL.split(',').map((u) => u.trim());
+  const allowedOrigins = env.FRONTEND_URL.split(',').map((u) => u.trim().replace(/\/$/, ''));
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const cleanOrigin = origin.replace(/\/$/, '');
+        if (
+          allowedOrigins.includes(cleanOrigin) ||
+          cleanOrigin.endsWith('.vercel.app')
+        ) {
           callback(null, true);
         } else {
-          callback(new Error('CORS blocked'));
+          callback(null, false);
         }
       },
       credentials: true,

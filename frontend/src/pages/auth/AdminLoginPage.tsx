@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { ShieldCheck, ArrowLeft } from 'lucide-react';
+import { getCsrfToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 
 export default function AdminLoginPage() {
@@ -11,6 +12,11 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    // Pre-warm backend and cache CSRF token while user types credentials
+    getCsrfToken().catch(() => undefined);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

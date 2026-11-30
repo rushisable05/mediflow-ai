@@ -9,6 +9,11 @@ import { recordAuditLog } from '../../utils/audit';
 
 const router = Router();
 
+let publicInfoCache: { data: unknown; expiresAt: number } | null = null;
+export function invalidatePublicInfoCache(): void {
+  publicInfoCache = null;
+}
+
 const settingsSchema = z.object({
   clinicName: z.string().min(2).max(120).optional(),
   address: z.string().min(5).max(300).optional(),
@@ -49,6 +54,11 @@ const leaveSchema = z.object({
 // Public endpoint: clinic info & doctor profile (no login)
 router.get('/public-info', async (_req: Request, res: Response, next: NextFunction) => {
   try {
+    if (publicInfoCache && Date.now() < publicInfoCache.expiresAt) {
+      res.json(publicInfoCache.data);
+      return;
+    }
+
     const [settings, doctorProfile, availability] = await Promise.all([
       prisma.clinicSettings.findFirst(),
       prisma.doctorProfile.findFirst({
@@ -57,29 +67,32 @@ router.get('/public-info', async (_req: Request, res: Response, next: NextFuncti
       prisma.doctorAvailability.findMany({ orderBy: { dayOfWeek: 'asc' } }),
     ]);
 
-    res.json({
+    const payload = {
       clinic: settings
         ? {
-            clinicName: settings.clinicName,
-            address: settings.address,
-            phone: settings.phone,
-            supportEmail: settings.supportEmail,
-            slotDurationMinutes: settings.slotDurationMinutes,
-            maxAdvanceBookingDays: settings.maxAdvanceBookingDays,
-            videoEnabled: settings.videoEnabled,
-          }
+          clinicName: settings.clinicName,
+          address: settings.address,
+          phone: settings.phone,
+          supportEmail: settings.supportEmail,
+          slotDurationMinutes: settings.slotDurationMinutes,
+          maxAdvanceBookingDays: settings.maxAdvanceBookingDays,
+          videoEnabled: settings.videoEnabled,
+        }
         : null,
       doctor: doctorProfile
         ? {
-            fullName: doctorProfile.user.fullName,
-            specialization: doctorProfile.specialization,
-            qualifications: doctorProfile.qualifications,
-            bio: doctorProfile.bio,
-            consultationFee: doctorProfile.consultationFee,
-          }
+          fullName: doctorProfile.user.fullName,
+          specialization: doctorProfile.specialization,
+          qualifications: doctorProfile.qualifications,
+          bio: doctorProfile.bio,
+          consultationFee: doctorProfile.consultationFee,
+        }
         : null,
       availability,
-    });
+    };
+
+    publicInfoCache = { data: payload, expiresAt: Date.now() + 30_000 };
+    res.json(payload);
   } catch (err) {
     next(err);
   }
@@ -112,6 +125,7 @@ router.patch(
         where: { id: existing.id },
         data: req.body,
       });
+      invalidatePublicInfoCache();
 
       await recordAuditLog({
         actorUserId: req.session.user!.id,
@@ -181,6 +195,7 @@ router.put(
       const availability = await prisma.doctorAvailability.findMany({
         orderBy: { dayOfWeek: 'asc' },
       });
+      invalidatePublicInfoCache();
       res.json({ availability });
     } catch (err) {
       next(err);

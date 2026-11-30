@@ -526,7 +526,10 @@ router.patch(
         return;
       }
 
-      const existing = await prisma.appointment.findUnique({ where: { id } });
+      const existing = await prisma.appointment.findUnique({
+        where: { id },
+        include: { patient: true },
+      });
       if (!existing) {
         res.status(404).json({ error: 'Appointment not found' });
         return;
@@ -550,6 +553,23 @@ router.patch(
           note: note ?? null,
         },
       });
+
+      if (
+        status === AppointmentStatus.COMPLETED &&
+        existing.status !== AppointmentStatus.COMPLETED
+      ) {
+        await enqueueNotification({
+          patientId: existing.patient.id,
+          appointmentId: existing.id,
+          eventType: 'APPOINTMENT_COMPLETED_THANK_YOU',
+          email: existing.patient.email,
+          phone: existing.patient.phone,
+          fullName: existing.patient.fullName,
+          bookingReference: existing.bookingReference,
+          appointmentDate: existing.appointmentDate.toISOString().slice(0, 10),
+          startTime: existing.startTime,
+        });
+      }
 
       res.json({ appointment: updated });
     } catch (err) {

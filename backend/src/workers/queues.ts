@@ -11,6 +11,7 @@ export interface NotificationJobPayload {
     | 'BOOKING_CANCELLED'
     | 'BOOKING_RESCHEDULED'
     | 'APPOINTMENT_REMINDER'
+    | 'APPOINTMENT_COMPLETED_THANK_YOU'
     | 'QUEUE_TURN_ALERT'
     | 'AI_SUPPORT_REPLY';
   email?: string;
@@ -77,6 +78,31 @@ export async function enqueueNotification(payload: NotificationJobPayload): Prom
 
     // Direct SendGrid fallback when Redis/BullMQ is not configured (e.g. free Render tier)
     if (payload.email) {
+      if (payload.eventType === 'APPOINTMENT_COMPLETED_THANK_YOU') {
+        await sendClinicEmail({
+          to: payload.email,
+          subject: `Thank You for Visiting MediFlow Care Clinic (${payload.bookingReference ?? ''})`,
+          text: `Dear ${payload.fullName},\n\nThank you for visiting MediFlow Care Clinic on ${
+            payload.appointmentDate ?? ''
+          } (Ref: ${
+            payload.bookingReference ?? ''
+          }).\n\nWe truly appreciate your trust in our care. Wishing you a speedy recovery and great health ahead!\n\nIf you have any follow-up questions, simply reply to this email or book a follow-up anytime.\n\nWarm regards,\nDr. Aarav Sharma & Team\nMediFlow Care Clinic`,
+          html: `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
+            <h2 style="color:#0f766e;margin-top:0;">Thank You for Visiting MediFlow Care Clinic</h2>
+            <p style="color:#334155;font-size:15px;line-height:1.6;">Dear <strong>${payload.fullName}</strong>,</p>
+            <p style="color:#334155;font-size:15px;line-height:1.6;">Thank you for your consultation on <strong>${payload.appointmentDate ?? ''}</strong> (Booking Ref: <code>${payload.bookingReference ?? ''}</code>).</p>
+            <p style="color:#334155;font-size:15px;line-height:1.6;">We hope your visit was comfortable and helpful. Wishing you a speedy recovery and continued good health!</p>
+            <p style="color:#475569;font-size:14px;line-height:1.6;">If you need any follow-up assistance, feel free to reply to this email anytime.</p>
+            <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;" />
+            <p style="color:#64748b;font-size:13px;margin:0;">Warm regards,<br/><strong>Dr. Aarav Sharma &amp; Team</strong><br/>MediFlow Care Clinic</p>
+          </div>`,
+          patientId: payload.patientId,
+          appointmentId: payload.appointmentId,
+          eventType: payload.eventType,
+        });
+        return;
+      }
+
       const videoLink =
         payload.videoJoinToken && payload.bookingReference
           ? `\n\nDirect Video Room (Mobile & Desktop HTTPS):\nhttps://${env.JITSI_DOMAIN}/${

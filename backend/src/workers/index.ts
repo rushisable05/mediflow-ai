@@ -20,6 +20,7 @@ export function startWorkers(): void {
           BOOKING_CANCELLED: `Appointment Cancelled (${data.bookingReference})`,
           BOOKING_RESCHEDULED: `Appointment Rescheduled (${data.bookingReference})`,
           APPOINTMENT_REMINDER: `Appointment Reminder (${data.bookingReference})`,
+          APPOINTMENT_COMPLETED_THANK_YOU: `Thank You for Visiting MediFlow Care Clinic (${data.bookingReference})`,
           QUEUE_TURN_ALERT: `Your Queue Turn (${data.tokenDisplay})`,
           AI_SUPPORT_REPLY: data.customSubject || 'MediFlow Clinic Support',
         };
@@ -37,7 +38,17 @@ export function startWorkers(): void {
 
         const body =
           data.customBody ||
-          `Hello ${data.fullName},\n\nUpdate for booking ${data.bookingReference ?? data.tokenDisplay ?? ''}: ${data.eventType.replace(/_/g, ' ')} on ${data.appointmentDate ?? ''} at ${data.startTime ?? ''}.${videoLink}\n\nThank you,\nMediFlow Care Clinic`;
+          (data.eventType === 'APPOINTMENT_COMPLETED_THANK_YOU'
+            ? `Dear ${data.fullName},\n\nThank you for visiting MediFlow Care Clinic on ${
+                data.appointmentDate ?? ''
+              } (Booking Ref: ${
+                data.bookingReference ?? ''
+              }).\n\nWishing you a speedy recovery and great health ahead!\n\nWarm regards,\nDr. Aarav Sharma & Team\nMediFlow Care Clinic`
+            : `Hello ${data.fullName},\n\nUpdate for booking ${
+                data.bookingReference ?? data.tokenDisplay ?? ''
+              }: ${data.eventType.replace(/_/g, ' ')} on ${data.appointmentDate ?? ''} at ${
+                data.startTime ?? ''
+              }.${videoLink}\n\nThank you,\nMediFlow Care Clinic`);
 
         await sendClinicEmail({
           to: data.email,

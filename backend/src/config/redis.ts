@@ -5,7 +5,7 @@ let redisClient: Redis | null = null;
 let redisAvailable = false;
 
 export function getRedisClient(): Redis | null {
-  if (env.NODE_ENV === 'test') {
+  if (env.NODE_ENV === 'test' || !env.REDIS_URL) {
     return null;
   }
 

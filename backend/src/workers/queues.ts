@@ -1,5 +1,7 @@
 import { Queue } from 'bullmq';
+import { env } from '../config/env';
 import { getRedisClient } from '../config/redis';
+import { sendClinicEmail } from '../modules/email/email.service';
 
 export interface NotificationJobPayload {
   patientId: string;
@@ -70,9 +72,34 @@ export async function enqueueNotification(payload: NotificationJobPayload): Prom
     const queue = getNotificationQueue();
     if (queue) {
       await queue.add(payload.eventType, payload);
+      return;
+    }
+
+    // Direct SendGrid fallback when Redis/BullMQ is not configured (e.g. free Render tier)
+    if (payload.email) {
+      const videoLink =
+        payload.videoJoinToken && payload.bookingReference
+          ? `\n\nDirect Video Room (Mobile & Desktop HTTPS):\nhttps://${env.JITSI_DOMAIN}/${
+              payload.videoRoomName || ''
+            }#config.disableRecord=true`
+          : '';
+      await sendClinicEmail({
+        to: payload.email,
+        subject: `Appointment Update (${payload.bookingReference ?? payload.tokenDisplay ?? ''})`,
+        text:
+          payload.customBody ||
+          `Hello ${payload.fullName},\n\nUpdate for booking ${
+            payload.bookingReference ?? payload.tokenDisplay ?? ''
+          }: ${payload.eventType.replace(/_/g, ' ')} on ${payload.appointmentDate ?? ''} at ${
+            payload.startTime ?? ''
+          }.${videoLink}\n\nThank you,\nMediFlow Care Clinic`,
+        patientId: payload.patientId,
+        appointmentId: payload.appointmentId,
+        eventType: payload.eventType,
+      });
     }
   } catch (err) {
-    console.warn('[Queue] Failed to enqueue notification:', (err as Error).message);
+    console.warn('[Queue] Failed to process notification:', (err as Error).message);
   }
 }
 

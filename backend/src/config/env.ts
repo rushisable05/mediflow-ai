@@ -10,7 +10,7 @@ const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .default('postgresql://mediflow:mediflow_secret@localhost:5432/mediflow_db?schema=public'),
-  REDIS_URL: z.string().default('redis://localhost:6379'),
+  REDIS_URL: z.string().optional().default(''),
   SESSION_SECRET: z
     .string()
     .min(16)

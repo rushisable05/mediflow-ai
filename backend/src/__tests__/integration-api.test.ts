@@ -51,7 +51,7 @@ describe('Integration Testing: Public APIs, Booking Lifecycle & Webhooks', () =>
     const slot = slotsRes.body.slots[slotsRes.body.slots.length - 1].startTime;
     const uniqueSuffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
     const email = `vitest.${uniqueSuffix}@example.com`;
-    const phone = `+9198${uniqueSuffix.slice(-8)}`;
+    const phone = `98${uniqueSuffix.slice(-8)}`;
 
     const bookRes = await request(app).post('/api/appointments/public/book').send({
       fullName: 'Vitest Integration Patient',

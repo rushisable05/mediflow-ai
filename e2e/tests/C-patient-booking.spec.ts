@@ -14,7 +14,7 @@ test.describe('Suite C: Public Patient No-Login Booking', () => {
 
     await page.fill('input[placeholder="Priya Nair"]', 'E2E Test Patient');
     await page.fill('input[placeholder="priya@example.com"]', `e2e.${Date.now()}@example.com`);
-    await page.fill('input[placeholder="+919876543210"]', '+919999888877');
+    await page.fill('input[placeholder="9876543210"]', '9999888877');
 
     const workingDate = getNextWorkingDate(1);
     await page.fill('input[type="date"]', workingDate);

@@ -306,14 +306,14 @@ export default function BookAppointmentPage() {
                       <input
                         required
                         type="tel"
-                        maxLength={20}
+                        maxLength={10}
                         aria-invalid={Boolean(fieldErrors.phone)}
                         value={phone}
                         onChange={(e) => {
-                          setPhone(e.target.value);
+                          setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
                           clearFieldError('phone');
                         }}
-                        placeholder="+919876543210"
+                        placeholder="9876543210"
                         className={`w-full px-3 py-2 border rounded-lg text-sm ${
                           fieldErrors.phone ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
                         }`}

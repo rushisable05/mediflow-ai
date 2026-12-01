@@ -41,7 +41,7 @@ const publicBookSchema = z.object({
     .string()
     .trim()
     .transform((v) => v.replace(/[\s-]/g, ''))
-    .refine((v) => /^\+?[0-9]{10,15}$/.test(v), 'Enter a valid 10 to 15 digit mobile number'),
+    .refine((v) => /^[0-9]{10}$/.test(v), 'Enter a valid 10-digit mobile number'),
   appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (YYYY-MM-DD)'),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Invalid time slot format'),
   type: z.nativeEnum(AppointmentType).default(AppointmentType.IN_PERSON),

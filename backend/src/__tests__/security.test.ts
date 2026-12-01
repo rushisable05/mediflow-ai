@@ -61,7 +61,7 @@ describe('Security Testing: RBAC, CSRF, Validation & Webhook Auth', () => {
     const noConsentRes = await request(app).post('/api/appointments/public/book').send({
       fullName: 'Test User',
       email: 'test@example.com',
-      phone: '+919800000000',
+      phone: '9800000000',
       appointmentDate: '2026-12-01',
       startTime: '10:00',
       consentGiven: false,

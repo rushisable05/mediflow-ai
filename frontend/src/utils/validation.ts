@@ -16,7 +16,7 @@ export function validateEmail(value: string): string | null {
 export function validatePhone(value: string): string | null {
   const cleaned = value.trim().replace(/[\s-]/g, '');
   if (!cleaned) return 'Mobile number is required.';
-  if (!/^\+?[0-9]{10,15}$/.test(cleaned)) return 'Enter a valid 10–15 digit mobile number.';
+  if (!/^[0-9]{10}$/.test(cleaned)) return 'Enter a valid 10-digit mobile number.';
   return null;
 }
 

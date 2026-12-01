@@ -13,7 +13,7 @@ test.describe('Suite D: Appointment Rules & Concurrency', () => {
     const payloadA = {
       fullName: 'Concurrent Patient A',
       email: `conc.a.${Date.now()}@example.com`,
-      phone: '+919800000001',
+      phone: '9800000001',
       appointmentDate: tomorrow,
       startTime: targetSlot,
       type: 'IN_PERSON',
@@ -23,7 +23,7 @@ test.describe('Suite D: Appointment Rules & Concurrency', () => {
       ...payloadA,
       fullName: 'Concurrent Patient B',
       email: `conc.b.${Date.now()}@example.com`,
-      phone: '+919800000002',
+      phone: '9800000002',
     };
 
     const [resA, resB] = await Promise.all([

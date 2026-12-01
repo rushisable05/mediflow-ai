@@ -23,7 +23,7 @@ const walkInPatientSchema = z.object({
     .string()
     .trim()
     .transform((v) => v.replace(/[\s-]/g, ''))
-    .refine((v) => /^\+?[0-9]{10,15}$/.test(v), 'Enter a valid 10 to 15 digit mobile number'),
+    .refine((v) => /^[0-9]{10}$/.test(v), 'Enter a valid 10-digit mobile number'),
   gender: z.string().trim().max(20).optional(),
 });
 

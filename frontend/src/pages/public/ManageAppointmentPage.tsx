@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Search } from 'lucide-react';
 import { apiRequest } from '../../api/client';
+import { validateBookingReference, validateEmail, validatePhone } from '../../utils/validation';
 
 interface AppointmentSummary {
   bookingReference: string;
@@ -29,12 +30,30 @@ export default function ManageAppointmentPage() {
     e.preventDefault();
     setError(null);
     setMessage(null);
+
+    const refErr = validateBookingReference(bookingReference);
+    if (refErr) {
+      setError(refErr);
+      return;
+    }
+
+    const trimmedContact = contact.trim();
+    const isEmail = trimmedContact.includes('@');
+    const contactErr = isEmail ? validateEmail(trimmedContact) : validatePhone(trimmedContact);
+    if (contactErr) {
+      setError('Enter the registered email or 10-digit mobile number.');
+      return;
+    }
+
     try {
       const res = await apiRequest<{ appointment: AppointmentSummary }>(
         '/api/appointments/public/lookup',
         {
           method: 'POST',
-          body: JSON.stringify({ bookingReference: bookingReference.trim(), contact: contact.trim() }),
+          body: JSON.stringify({
+            bookingReference: bookingReference.trim().toUpperCase(),
+            contact: trimmedContact,
+          }),
         }
       );
       setAppointment(res.appointment);

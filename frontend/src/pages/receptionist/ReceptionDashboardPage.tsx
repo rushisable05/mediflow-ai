@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { LogOut, Calendar, Users, UserPlus, Bell } from 'lucide-react';
 import { apiRequest } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { validateEmail, validateFullName, validatePhone } from '../../utils/validation';
 
 type Tab = 'APPOINTMENTS' | 'QUEUE' | 'WALKIN' | 'NOTIFICATIONS';
 
@@ -78,19 +79,34 @@ export default function ReceptionDashboardPage() {
 
   const handleWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiRequest<{ patient: { id: string; fullName: string } }>('/api/patients', {
-      method: 'POST',
-      body: JSON.stringify({ fullName: walkName, email: walkEmail, phone: walkPhone }),
-    });
-    const qRes = await apiRequest<{ entry: QueueItem }>('/api/queue/check-in', {
-      method: 'POST',
-      body: JSON.stringify({ patientId: res.patient.id }),
-    });
-    setWalkName('');
-    setWalkEmail('');
-    setWalkPhone('');
-    setMsg(`Walk-in patient ${res.patient.fullName} queued as ${qRes.entry.tokenDisplay}`);
-    loadData();
+    const err =
+      validateFullName(walkName) || validateEmail(walkEmail) || validatePhone(walkPhone);
+    if (err) {
+      setMsg(err);
+      return;
+    }
+
+    try {
+      const res = await apiRequest<{ patient: { id: string; fullName: string } }>('/api/patients', {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName: walkName.trim(),
+          email: walkEmail.trim(),
+          phone: walkPhone.trim(),
+        }),
+      });
+      const qRes = await apiRequest<{ entry: QueueItem }>('/api/queue/check-in', {
+        method: 'POST',
+        body: JSON.stringify({ patientId: res.patient.id }),
+      });
+      setWalkName('');
+      setWalkEmail('');
+      setWalkPhone('');
+      setMsg(`Walk-in patient ${res.patient.fullName} queued as ${qRes.entry.tokenDisplay}`);
+      loadData();
+    } catch (apiErr) {
+      setMsg((apiErr as Error).message);
+    }
   };
 
   return (

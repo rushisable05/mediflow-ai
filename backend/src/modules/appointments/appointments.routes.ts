@@ -30,13 +30,22 @@ function generateBookingReference(): string {
 }
 
 const publicBookSchema = z.object({
-  fullName: z.string().trim().min(2).max(100),
-  email: z.string().trim().email(),
-  phone: z.string().trim().min(7).max(20),
-  appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  startTime: z.string().regex(/^\d{2}:\d{2}$/),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'Full name must be at least 2 characters')
+    .max(100, 'Full name cannot exceed 100 characters')
+    .regex(/^[a-zA-Z\s.'-]+$/, 'Full name may only contain letters and spaces'),
+  email: z.string().trim().email('Please enter a valid email address'),
+  phone: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s-]/g, ''))
+    .refine((v) => /^\+?[0-9]{10,15}$/.test(v), 'Enter a valid 10 to 15 digit mobile number'),
+  appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (YYYY-MM-DD)'),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Invalid time slot format'),
   type: z.nativeEnum(AppointmentType).default(AppointmentType.IN_PERSON),
-  reason: z.string().trim().max(500).optional(),
+  reason: z.string().trim().max(500, 'Reason cannot exceed 500 characters').optional(),
   consentGiven: z.literal(true, {
     errorMap: () => ({ message: 'Consent is required to process your booking.' }),
   }),

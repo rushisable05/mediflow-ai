@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CalendarCheck, ArrowLeft, Video, MapPin } from 'lucide-react';
 import { apiRequest } from '../../api/client';
 import { AiAssistantWidget } from '../../components/AiAssistantWidget';
+import { validateEmail, validateFullName, validatePhone } from '../../utils/validation';
 
 interface Slot {
   startTime: string;
@@ -35,6 +36,7 @@ interface BookingResult {
 
 export default function BookAppointmentPage() {
   const today = new Date().toISOString().slice(0, 10);
+  const maxDate = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
   const [date, setDate] = useState(today);
   const [slotsData, setSlotsData] = useState<SlotsResponse | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
@@ -49,6 +51,7 @@ export default function BookAppointmentPage() {
   const [step, setStep] = useState<'FORM' | 'REVIEW' | 'CONFIRMED'>('FORM');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [confirmation, setConfirmation] = useState<BookingResult | null>(null);
 
   const fetchSlots = (targetDate: string) => {
@@ -64,17 +67,41 @@ export default function BookAppointmentPage() {
     fetchSlots(date);
   }, [date]);
 
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   const handleReview = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!selectedSlot) {
-      setError('Please select an available time slot.');
+    const nextErrors: Record<string, string> = {};
+
+    const nameErr = validateFullName(fullName);
+    if (nameErr) nextErrors.fullName = nameErr;
+
+    const emailErr = validateEmail(email);
+    if (emailErr) nextErrors.email = emailErr;
+
+    const phoneErr = validatePhone(phone);
+    if (phoneErr) nextErrors.phone = phoneErr;
+
+    if (!date || date < today) nextErrors.date = 'Select today or an upcoming working date.';
+    if (!selectedSlot) nextErrors.selectedSlot = 'Please select an available time slot.';
+    if (reason.trim().length > 500) nextErrors.reason = 'Reason cannot exceed 500 characters.';
+    if (!consentGiven) nextErrors.consentGiven = 'Consent is required to book an appointment.';
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setError('Please fix the highlighted fields below.');
       return;
     }
-    if (!consentGiven) {
-      setError('Please accept the data processing consent to proceed.');
-      return;
-    }
+
+    setFieldErrors({});
     setStep('REVIEW');
   };
 
@@ -222,7 +249,7 @@ export default function BookAppointmentPage() {
                   </div>
                 </div>
               ) : (
-                <form onSubmit={handleReview} className="mt-6 space-y-5">
+                <form noValidate onSubmit={handleReview} className="mt-6 space-y-5">
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -231,11 +258,21 @@ export default function BookAppointmentPage() {
                       <input
                         required
                         type="text"
+                        maxLength={100}
+                        aria-invalid={Boolean(fieldErrors.fullName)}
                         value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
+                        onChange={(e) => {
+                          setFullName(e.target.value);
+                          clearFieldError('fullName');
+                        }}
                         placeholder="Priya Nair"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                        className={`w-full px-3 py-2 border rounded-lg text-sm ${
+                          fieldErrors.fullName ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                        }`}
                       />
+                      {fieldErrors.fullName && (
+                        <p className="mt-1 text-xs text-red-600">{fieldErrors.fullName}</p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -244,11 +281,20 @@ export default function BookAppointmentPage() {
                       <input
                         required
                         type="email"
+                        aria-invalid={Boolean(fieldErrors.email)}
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          clearFieldError('email');
+                        }}
                         placeholder="priya@example.com"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                        className={`w-full px-3 py-2 border rounded-lg text-sm ${
+                          fieldErrors.email ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                        }`}
                       />
+                      {fieldErrors.email && (
+                        <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>
+                      )}
                     </div>
                   </div>
 
@@ -260,11 +306,21 @@ export default function BookAppointmentPage() {
                       <input
                         required
                         type="tel"
+                        maxLength={20}
+                        aria-invalid={Boolean(fieldErrors.phone)}
                         value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
+                        onChange={(e) => {
+                          setPhone(e.target.value);
+                          clearFieldError('phone');
+                        }}
                         placeholder="+919876543210"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                        className={`w-full px-3 py-2 border rounded-lg text-sm ${
+                          fieldErrors.phone ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                        }`}
                       />
+                      {fieldErrors.phone && (
+                        <p className="mt-1 text-xs text-red-600">{fieldErrors.phone}</p>
+                      )}
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">
@@ -274,10 +330,20 @@ export default function BookAppointmentPage() {
                         required
                         type="date"
                         min={today}
+                        max={maxDate}
+                        aria-invalid={Boolean(fieldErrors.date)}
                         value={date}
-                        onChange={(e) => setDate(e.target.value)}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                        onChange={(e) => {
+                          setDate(e.target.value);
+                          clearFieldError('date');
+                        }}
+                        className={`w-full px-3 py-2 border rounded-lg text-sm ${
+                          fieldErrors.date ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                        }`}
                       />
+                      {fieldErrors.date && (
+                        <p className="mt-1 text-xs text-red-600">{fieldErrors.date}</p>
+                      )}
                     </div>
                   </div>
 
@@ -324,7 +390,10 @@ export default function BookAppointmentPage() {
                             <button
                               key={slot.startTime}
                               type="button"
-                              onClick={() => setSelectedSlot(slot.startTime)}
+                              onClick={() => {
+                                setSelectedSlot(slot.startTime);
+                                clearFieldError('selectedSlot');
+                              }}
                               className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${
                                 selectedSlot === slot.startTime
                                   ? 'bg-teal-600 text-white border-teal-600'
@@ -360,34 +429,52 @@ export default function BookAppointmentPage() {
                         {slotsData?.reason || 'No slots available on this date.'}
                       </p>
                     )}
+                    {fieldErrors.selectedSlot && (
+                      <p className="mt-1 text-xs text-red-600">{fieldErrors.selectedSlot}</p>
+                    )}
                   </div>
 
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
-                      Reason for Visit (Optional)
-                    </label>
+                    <div className="flex justify-between items-center mb-1">
+                      <label className="block text-sm font-medium text-slate-700">
+                        Reason for Visit (Optional)
+                      </label>
+                      <span className="text-[11px] text-slate-400">{reason.length}/500</span>
+                    </div>
                     <textarea
                       rows={2}
+                      maxLength={500}
                       value={reason}
-                      onChange={(e) => setReason(e.target.value)}
+                      onChange={(e) => {
+                        setReason(e.target.value);
+                        clearFieldError('reason');
+                      }}
                       placeholder="Brief note for the doctor..."
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
                     />
                   </div>
 
-                  <label className="flex items-start gap-2 text-xs text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={consentGiven}
-                      onChange={(e) => setConsentGiven(e.target.checked)}
-                      className="mt-0.5"
-                    />
-                    <span>
-                      I consent to MediFlow Care Clinic processing my contact and appointment details
-                      for scheduling, reminders, and clinical care in accordance with Indian DPDP
-                      data protection norms.
-                    </span>
-                  </label>
+                  <div>
+                    <label className="flex items-start gap-2 text-xs text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={consentGiven}
+                        onChange={(e) => {
+                          setConsentGiven(e.target.checked);
+                          clearFieldError('consentGiven');
+                        }}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        I consent to MediFlow Care Clinic processing my contact and appointment details
+                        for scheduling, reminders, and clinical care in accordance with Indian DPDP
+                        data protection norms.
+                      </span>
+                    </label>
+                    {fieldErrors.consentGiven && (
+                      <p className="mt-1 text-xs text-red-600">{fieldErrors.consentGiven}</p>
+                    )}
+                  </div>
 
                   <button
                     type="submit"

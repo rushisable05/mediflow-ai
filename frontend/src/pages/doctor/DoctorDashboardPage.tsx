@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { LogOut, Users, Calendar, BarChart3, Mail, Clock, Shield, Video, Sparkles, RefreshCw, Trash2, Send } from 'lucide-react';
 import { apiRequest } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { validateFullName, validatePassword, validateUserId } from '../../utils/validation';
 
 type Tab = 'ANALYTICS' | 'APPOINTMENTS' | 'QUEUE' | 'EMAILS' | 'AVAILABILITY' | 'STAFF';
 
@@ -158,19 +159,31 @@ export default function DoctorDashboardPage() {
 
   const handleCreateReceptionist = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/api/staff/receptionists', {
-      method: 'POST',
-      body: JSON.stringify({
-        userId: recUserId,
-        fullName: recName,
-        temporaryPassword: recPassword,
-      }),
-    });
-    setRecUserId('');
-    setRecName('');
-    setRecPassword('');
-    setStatusMsg('Receptionist account created.');
-    loadAll();
+    const err =
+      validateUserId(recUserId) ||
+      validateFullName(recName) ||
+      validatePassword(recPassword, 8);
+    if (err) {
+      setStatusMsg(err);
+      return;
+    }
+    try {
+      await apiRequest('/api/staff/receptionists', {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: recUserId.trim(),
+          fullName: recName.trim(),
+          temporaryPassword: recPassword,
+        }),
+      });
+      setRecUserId('');
+      setRecName('');
+      setRecPassword('');
+      setStatusMsg('Receptionist account created.');
+      loadAll();
+    } catch (apiErr) {
+      setStatusMsg((apiErr as Error).message);
+    }
   };
 
   const handleToggleStaff = async (id: string, isActive: boolean) => {
@@ -183,13 +196,27 @@ export default function DoctorDashboardPage() {
 
   const handleAddLeave = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiRequest('/api/clinic/leaves', {
-      method: 'POST',
-      body: JSON.stringify({ leaveDate, isFullDay: true, reason: leaveReason }),
-    });
-    setLeaveDate('');
-    setLeaveReason('');
-    loadAll();
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (!leaveDate || leaveDate < todayIso) {
+      setStatusMsg('Leave date must be today or in the future.');
+      return;
+    }
+    if (leaveReason.trim().length < 2) {
+      setStatusMsg('Leave reason must be at least 2 characters.');
+      return;
+    }
+    try {
+      await apiRequest('/api/clinic/leaves', {
+        method: 'POST',
+        body: JSON.stringify({ leaveDate, isFullDay: true, reason: leaveReason.trim() }),
+      });
+      setLeaveDate('');
+      setLeaveReason('');
+      setStatusMsg('Holiday / leave added.');
+      loadAll();
+    } catch (apiErr) {
+      setStatusMsg((apiErr as Error).message);
+    }
   };
 
   const handleReviewDraft = async (draftId: string, action: 'APPROVE' | 'REJECT', editedBody?: string) => {

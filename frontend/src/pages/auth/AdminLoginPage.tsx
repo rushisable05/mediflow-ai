@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ShieldCheck, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { getCsrfToken } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { validatePassword, validateUserId } from '../../utils/validation';
 
 export default function AdminLoginPage() {
   const { login } = useAuth();
@@ -10,6 +11,8 @@ export default function AdminLoginPage() {
 
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -21,6 +24,17 @@ export default function AdminLoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const nextErrors: Record<string, string> = {};
+    const uidErr = validateUserId(userId);
+    if (uidErr) nextErrors.userId = uidErr;
+    const pwdErr = validatePassword(password, 6);
+    if (pwdErr) nextErrors.password = pwdErr;
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
       const user = await login(userId.trim(), password);
@@ -60,7 +74,7 @@ export default function AdminLoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label htmlFor="userId" className="block text-sm font-medium text-slate-700 mb-1">
               User ID
@@ -69,26 +83,56 @@ export default function AdminLoginPage() {
               id="userId"
               required
               type="text"
+              maxLength={30}
+              aria-invalid={Boolean(fieldErrors.userId)}
               value={userId}
-              onChange={(e) => setUserId(e.target.value)}
+              onChange={(e) => {
+                setUserId(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, userId: '' }));
+              }}
               placeholder="DOC-001 or REC-001"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+              className={`w-full px-3 py-2 border rounded-lg text-sm ${
+                fieldErrors.userId ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+              }`}
             />
+            {fieldErrors.userId && (
+              <p className="mt-1 text-xs text-red-600">{fieldErrors.userId}</p>
+            )}
           </div>
 
           <div>
             <label htmlFor="password" className="block text-sm font-medium text-slate-700 mb-1">
               Password
             </label>
-            <input
-              id="password"
-              required
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-            />
+            <div className="relative">
+              <input
+                id="password"
+                required
+                type={showPassword ? 'text' : 'password'}
+                maxLength={128}
+                aria-invalid={Boolean(fieldErrors.password)}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setFieldErrors((prev) => ({ ...prev, password: '' }));
+                }}
+                placeholder="Enter your password"
+                className={`w-full px-3 py-2 pr-10 border rounded-lg text-sm ${
+                  fieldErrors.password ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                }`}
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            {fieldErrors.password && (
+              <p className="mt-1 text-xs text-red-600">{fieldErrors.password}</p>
+            )}
           </div>
 
           <button

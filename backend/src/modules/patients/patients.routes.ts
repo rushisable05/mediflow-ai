@@ -12,9 +12,18 @@ const router = Router();
 router.use(requireAuth, requireRole(StaffRole.DOCTOR, StaffRole.RECEPTIONIST));
 
 const walkInPatientSchema = z.object({
-  fullName: z.string().trim().min(2).max(100),
-  email: z.string().trim().email(),
-  phone: z.string().trim().min(7).max(20),
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'Full name must be at least 2 characters')
+    .max(100)
+    .regex(/^[a-zA-Z\s.'-]+$/, 'Full name may only contain letters and spaces'),
+  email: z.string().trim().email('Please enter a valid email address'),
+  phone: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/[\s-]/g, ''))
+    .refine((v) => /^\+?[0-9]{10,15}$/.test(v), 'Enter a valid 10 to 15 digit mobile number'),
   gender: z.string().trim().max(20).optional(),
 });
 

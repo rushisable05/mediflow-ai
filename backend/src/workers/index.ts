@@ -2,8 +2,7 @@ import { Worker } from 'bullmq';
 import { env } from '../config/env';
 import { getRedisClient } from '../config/redis';
 import { sendClinicEmail } from '../modules/email/email.service';
-import { triageInboundEmail } from '../modules/email/ai-triage.service';
-import { AiTriageJobPayload, NotificationJobPayload } from './queues';
+import { NotificationJobPayload } from './queues';
 
 export function startWorkers(): void {
   const redis = getRedisClient();
@@ -63,20 +62,8 @@ export function startWorkers(): void {
     { connection: redis }
   );
 
-  const aiWorker = new Worker<AiTriageJobPayload>(
-    'mediflow-ai-triage',
-    async (job) => {
-      await triageInboundEmail(job.data.emailMessageId);
-    },
-    { connection: redis }
-  );
-
   notificationWorker.on('failed', (job, err) => {
     console.error(`[NotificationWorker] Job ${job?.id} failed:`, err.message);
-  });
-
-  aiWorker.on('failed', (job, err) => {
-    console.error(`[AiTriageWorker] Job ${job?.id} failed:`, err.message);
   });
 
   console.log('[BullMQ] Background workers initialized.');

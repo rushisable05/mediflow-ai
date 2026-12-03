@@ -4,7 +4,6 @@ import { simpleParser } from 'mailparser';
 import { ConversationStatus, EmailDirection } from '@prisma/client';
 import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
-import { triageInboundEmail } from './ai-triage.service';
 
 let syncing = false;
 
@@ -192,7 +191,6 @@ export async function syncGmailInbox(): Promise<{
           },
         });
 
-        await triageInboundEmail(savedMessage.id);
         await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
         imported++;
       }

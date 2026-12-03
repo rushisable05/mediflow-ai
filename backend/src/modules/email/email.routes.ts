@@ -2,7 +2,6 @@ import crypto from 'crypto';
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import {
-  AiApprovalStatus,
   ConversationStatus,
   EmailCategory,
   EmailDirection,
@@ -16,9 +15,7 @@ import { requireAuth, requireRole } from '../../middleware/auth';
 import { doubleCsrfProtection } from '../../middleware/csrf';
 import { validateBody } from '../../middleware/validate';
 import { recordAuditLog } from '../../utils/audit';
-import { enqueueAiTriage } from '../../workers/queues';
 import { sendClinicEmail } from './email.service';
-import { triageInboundEmail } from './ai-triage.service';
 import { syncGmailInbox } from './imap-sync.service';
 
 const router = Router();
@@ -123,13 +120,6 @@ router.post(
         },
       });
 
-      // Enqueue to BullMQ if Redis is active, otherwise run inline
-      if (env.NODE_ENV !== 'test' && isRedisAvailable()) {
-        await enqueueAiTriage({ emailMessageId: savedMessage.id });
-      } else {
-        await triageInboundEmail(savedMessage.id);
-      }
-
       res.status(202).json({ status: 'accepted', messageId: savedMessage.id });
     } catch (err) {
       next(err);
@@ -137,133 +127,22 @@ router.post(
   }
 );
 
-// Staff Email Support Endpoints
+// Doctor-only: view patient email conversations
 router.get(
   '/conversations',
   requireAuth,
-  requireRole(StaffRole.DOCTOR, StaffRole.RECEPTIONIST),
-  async (req: Request, res: Response, next: NextFunction) => {
+  requireRole(StaffRole.DOCTOR),
+  async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const isReceptionist = req.session.user!.role === StaffRole.RECEPTIONIST;
       const conversations = await prisma.emailConversation.findMany({
-        where: isReceptionist
-          ? { category: { notIn: [EmailCategory.MEDICAL, EmailCategory.EMERGENCY] } }
-          : undefined,
         orderBy: { lastMessageAt: 'desc' },
         include: {
           messages: {
             orderBy: { createdAt: 'asc' },
-            include: { aiReplyLogs: true },
           },
         },
       });
       res.json({ conversations });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-const approveSchema = z.object({
-  editedBody: z.string().trim().min(5).max(5000).optional(),
-  action: z.enum(['APPROVE', 'REJECT']).default('APPROVE'),
-});
-
-router.post(
-  '/ai-drafts/:id/review',
-  requireAuth,
-  requireRole(StaffRole.DOCTOR, StaffRole.RECEPTIONIST),
-  doubleCsrfProtection,
-  validateBody(approveSchema),
-  async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const id = String(req.params.id);
-      const { editedBody, action } = req.body as z.infer<typeof approveSchema>;
-
-      const draft = await prisma.aiReplyLog.findUnique({
-        where: { id },
-        include: { emailMessage: { include: { conversation: true } } },
-      });
-
-      if (!draft) {
-        res.status(404).json({ error: 'AI draft not found' });
-        return;
-      }
-
-      // Receptionist CANNOT approve medical or emergency AI responses
-      if (
-        req.session.user!.role === StaffRole.RECEPTIONIST &&
-        (draft.category === EmailCategory.MEDICAL ||
-          draft.category === EmailCategory.EMERGENCY ||
-          draft.requiresDoctorApproval)
-      ) {
-        res.status(403).json({
-          error: 'Forbidden: Only the Doctor can approve medical or escalated AI replies',
-        });
-        return;
-      }
-
-      if (action === 'REJECT') {
-        const rejected = await prisma.aiReplyLog.update({
-          where: { id },
-          data: {
-            approvalStatus: AiApprovalStatus.REJECTED,
-            approvedByUserId: req.session.user!.id,
-            approvedAt: new Date(),
-          },
-        });
-        res.json({ draft: rejected });
-        return;
-      }
-
-      const finalBody = editedBody || draft.draftBody;
-      const status = editedBody ? AiApprovalStatus.EDITED_AND_SENT : AiApprovalStatus.APPROVED;
-
-      await sendClinicEmail({
-        to: draft.emailMessage.fromEmail,
-        subject: `Re: ${draft.emailMessage.subject}`,
-        text: finalBody,
-        patientId: draft.emailMessage.conversation.patientId ?? undefined,
-        eventType: 'AI_SUPPORT_REPLY',
-      });
-
-      await prisma.emailMessage.create({
-        data: {
-          conversationId: draft.emailMessage.conversationId,
-          direction: EmailDirection.OUTBOUND,
-          fromEmail: env.SENDGRID_FROM_EMAIL,
-          toEmail: draft.emailMessage.fromEmail,
-          subject: `Re: ${draft.emailMessage.subject}`,
-          bodyText: finalBody,
-          deliveryStatus: 'SENT',
-        },
-      });
-
-      const updated = await prisma.aiReplyLog.update({
-        where: { id },
-        data: {
-          approvalStatus: status,
-          finalBody,
-          approvedByUserId: req.session.user!.id,
-          approvedAt: new Date(),
-        },
-      });
-
-      await prisma.emailConversation.update({
-        where: { id: draft.emailMessage.conversationId },
-        data: { status: ConversationStatus.RESOLVED },
-      });
-
-      await recordAuditLog({
-        actorUserId: req.session.user!.id,
-        actorRole: req.session.user!.role,
-        action: 'AI_EMAIL_DRAFT_APPROVED',
-        resourceType: 'ai_reply_log',
-        resourceId: id,
-        req,
-      });
-
-      res.json({ draft: updated });
     } catch (err) {
       next(err);
     }

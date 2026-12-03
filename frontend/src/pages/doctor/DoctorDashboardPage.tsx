@@ -69,13 +69,23 @@ interface EmailConv {
     id: string;
     direction: 'INBOUND' | 'OUTBOUND';
     bodyText: string;
-    aiReplyLogs: Array<{
-      id: string;
-      approvalStatus: string;
-      draftBody: string;
-      urgency: string;
-    }>;
   }>;
+}
+
+function statusBadgeClass(status: string): string {
+  switch (status) {
+    case 'COMPLETED':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    case 'CONFIRMED':
+      return 'bg-teal-50 text-teal-700 border-teal-200';
+    case 'CHECKED_IN':
+    case 'SERVING':
+      return 'bg-amber-50 text-amber-700 border-amber-200';
+    case 'CANCELLED':
+      return 'bg-rose-50 text-rose-700 border-rose-200';
+    default:
+      return 'bg-slate-100 text-slate-700 border-slate-200';
+  }
 }
 
 export default function DoctorDashboardPage() {
@@ -219,15 +229,6 @@ export default function DoctorDashboardPage() {
     }
   };
 
-  const handleReviewDraft = async (draftId: string, action: 'APPROVE' | 'REJECT', editedBody?: string) => {
-    await apiRequest(`/api/email/ai-drafts/${draftId}/review`, {
-      method: 'POST',
-      body: JSON.stringify({ action, editedBody }),
-    });
-    setStatusMsg(`AI Draft ${action === 'APPROVE' ? 'approved & sent' : 'rejected'}.`);
-    loadAll();
-  };
-
   const handleDoctorReply = async (convId: string) => {
     const replyBody = (doctorReplies[convId] || '').trim();
     if (!replyBody) return;
@@ -273,7 +274,7 @@ export default function DoctorDashboardPage() {
               ['ANALYTICS', 'Analytics & AI', BarChart3],
               ['APPOINTMENTS', 'Appointments & Video', Calendar],
               ['QUEUE', 'Smart Queue', Users],
-              ['EMAILS', 'Email AI Approvals', Mail],
+              ['EMAILS', 'Patient Emails', Mail],
               ['AVAILABILITY', 'Leaves & Hours', Clock],
               ['STAFF', 'Receptionist Staff', Shield],
             ] as const
@@ -454,7 +455,11 @@ export default function DoctorDashboardPage() {
                         {a.appointmentDate.slice(0, 10)} · {a.startTime}
                       </td>
                       <td className="px-4 py-3">{a.type}</td>
-                      <td className="px-4 py-3 font-medium">{a.status}</td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full border text-xs font-medium ${statusBadgeClass(a.status)}`}>
+                          {a.status}
+                        </span>
+                      </td>
                       <td className="px-4 py-3 flex flex-wrap gap-2">
                         {a.type === 'VIDEO' && a.videoSession && a.status !== 'COMPLETED' && a.status !== 'CANCELLED' && (
                           <button
@@ -535,10 +540,10 @@ export default function DoctorDashboardPage() {
 
         {tab === 'EMAILS' && (
           <div className="space-y-4">
-            <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-200">
+            <div className="flex flex-wrap justify-between items-center gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
               <div>
-                <h2 className="font-semibold text-slate-900 text-sm">Patient Email Support & AI Approvals</h2>
-                <p className="text-xs text-slate-500">Sync unread emails from your configured Gmail inbox or review AI drafts.</p>
+                <h2 className="font-semibold text-slate-900 text-sm">Patient Emails (Doctor-Only Replies)</h2>
+                <p className="text-xs text-slate-500">Read incoming patient emails and reply directly as the Doctor.</p>
               </div>
               <button
                 onClick={async () => {
@@ -553,27 +558,27 @@ export default function DoctorDashboardPage() {
                     setStatusMsg((err as Error).message);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Sync Gmail Inbox
               </button>
             </div>
             {conversations.length === 0 ? (
               <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-                No email conversations yet. Click &ldquo;Sync Gmail Inbox&rdquo; or receive a patient email.
+                No patient emails yet. Click &ldquo;Sync Gmail Inbox&rdquo; to check for new clinic emails.
               </div>
             ) : (
               conversations.map((conv) => (
-                <div key={conv.id} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+                <div key={conv.id} className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
                   <div className="flex justify-between items-start gap-4">
                     <div>
                       <h3 className="font-semibold text-sm text-slate-900">{conv.subject}</h3>
                       <p className="text-xs text-slate-500">
-                        From: {conv.senderEmail} · Category: {conv.category}
+                        From: {conv.senderEmail}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium px-2.5 py-1 rounded bg-slate-100 h-fit">
+                      <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full border ${statusBadgeClass(conv.status)}`}>
                         {conv.status}
                       </span>
                       <button
@@ -591,48 +596,13 @@ export default function DoctorDashboardPage() {
                       className={`text-sm p-3 rounded-lg ${
                         m.direction === 'OUTBOUND'
                           ? 'bg-teal-50 border border-teal-200 text-teal-900'
-                          : 'bg-slate-50 text-slate-700'
+                          : 'bg-slate-50 border border-slate-200/60 text-slate-700'
                       }`}
                     >
                       <span className="block text-[11px] font-semibold uppercase tracking-wide mb-1 opacity-70">
-                        {m.direction === 'OUTBOUND' ? 'Clinic / Doctor Reply' : 'Patient Email'}
+                        {m.direction === 'OUTBOUND' ? 'Doctor Reply' : 'Patient Email'}
                       </span>
-                      <p>{m.bodyText}</p>
-                      {m.aiReplyLogs.map((draft) => (
-                        <div key={draft.id} className="mt-3 pt-3 border-t border-slate-200">
-                          <p className="text-xs font-semibold text-teal-700 mb-1">
-                            AI Suggested Draft ({draft.approvalStatus} · {draft.urgency})
-                          </p>
-                          <p className="text-xs text-slate-600">{draft.draftBody}</p>
-                          {draft.approvalStatus === 'PENDING' && (
-                            <div className="mt-2 flex flex-wrap gap-2">
-                              <button
-                                onClick={() => handleReviewDraft(draft.id, 'APPROVE')}
-                                className="px-3 py-1 rounded bg-teal-600 text-white text-xs font-medium hover:bg-teal-700"
-                              >
-                                Approve & Send AI Draft
-                              </button>
-                              <button
-                                onClick={() =>
-                                  setDoctorReplies((prev) => ({
-                                    ...prev,
-                                    [conv.id]: draft.draftBody,
-                                  }))
-                                }
-                                className="px-3 py-1 rounded border border-slate-300 text-slate-700 text-xs hover:bg-slate-100"
-                              >
-                                Copy to Doctor Box
-                              </button>
-                              <button
-                                onClick={() => handleReviewDraft(draft.id, 'REJECT')}
-                                className="px-3 py-1 rounded border border-red-300 text-red-700 text-xs hover:bg-red-50"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                      <p className="whitespace-pre-line">{m.bodyText}</p>
                     </div>
                   ))}
 

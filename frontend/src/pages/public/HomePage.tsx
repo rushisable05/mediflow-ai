@@ -173,6 +173,19 @@ export default function HomePage() {
         </div>
         </div>
       </main>
+
+      <footer className="relative z-10 bg-white/95 border-t border-slate-200 py-5 px-4 sm:px-6 text-xs text-slate-500">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <strong className="text-slate-800">{info?.clinic?.clinicName || 'MediFlow Care Clinic'}</strong>
+            {info?.clinic?.address && <span> · {info.clinic.address}</span>}
+          </div>
+          <div className="flex flex-wrap gap-4">
+            {info?.clinic?.phone && <span>Helpline: {info.clinic.phone}</span>}
+            <span>Mon–Fri: 09:00–17:00 · Sat: 09:00–14:00</span>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

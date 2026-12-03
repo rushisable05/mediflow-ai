@@ -206,11 +206,28 @@ export default function BookAppointmentPage() {
           </div>
         ) : (
           <div className="grid lg:grid-cols-3 gap-6 items-start">
-            <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-              <h1 className="text-2xl font-bold text-slate-900">Book Clinic Appointment</h1>
-              <p className="text-sm text-slate-500 mt-1">
-                No account required. Select your date, available slot, and enter your details.
-              </p>
+            <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                <div>
+                  <h1 className="text-2xl font-bold text-slate-900">Book Clinic Appointment</h1>
+                  <p className="text-sm text-slate-500 mt-0.5">
+                    No account required · Anti-spam protected (max 1 booking/day per patient)
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 text-xs font-medium">
+                  <span className={`px-2.5 py-1 rounded-full ${step === 'FORM' ? 'bg-teal-600 text-white' : 'bg-teal-50 text-teal-700'}`}>
+                    1. Details &amp; Slot
+                  </span>
+                  <span className="text-slate-300">→</span>
+                  <span className={`px-2.5 py-1 rounded-full ${step === 'REVIEW' ? 'bg-teal-600 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                    2. Review
+                  </span>
+                  <span className="text-slate-300">→</span>
+                  <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500">
+                    3. Confirmed
+                  </span>
+                </div>
+              </div>
 
               {error && (
                 <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
@@ -266,9 +283,8 @@ export default function BookAppointmentPage() {
                           clearFieldError('fullName');
                         }}
                         placeholder="Priya Nair"
-                        className={`w-full px-3 py-2 border rounded-lg text-sm ${
-                          fieldErrors.fullName ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
-                        }`}
+                        className={`w-full px-3 py-2 border rounded-lg text-sm ${fieldErrors.fullName ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                          }`}
                       />
                       {fieldErrors.fullName && (
                         <p className="mt-1 text-xs text-red-600">{fieldErrors.fullName}</p>
@@ -288,9 +304,8 @@ export default function BookAppointmentPage() {
                           clearFieldError('email');
                         }}
                         placeholder="priya@example.com"
-                        className={`w-full px-3 py-2 border rounded-lg text-sm ${
-                          fieldErrors.email ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
-                        }`}
+                        className={`w-full px-3 py-2 border rounded-lg text-sm ${fieldErrors.email ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                          }`}
                       />
                       {fieldErrors.email && (
                         <p className="mt-1 text-xs text-red-600">{fieldErrors.email}</p>
@@ -314,9 +329,8 @@ export default function BookAppointmentPage() {
                           clearFieldError('phone');
                         }}
                         placeholder="9876543210"
-                        className={`w-full px-3 py-2 border rounded-lg text-sm ${
-                          fieldErrors.phone ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
-                        }`}
+                        className={`w-full px-3 py-2 border rounded-lg text-sm ${fieldErrors.phone ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                          }`}
                       />
                       {fieldErrors.phone && (
                         <p className="mt-1 text-xs text-red-600">{fieldErrors.phone}</p>
@@ -337,9 +351,8 @@ export default function BookAppointmentPage() {
                           setDate(e.target.value);
                           clearFieldError('date');
                         }}
-                        className={`w-full px-3 py-2 border rounded-lg text-sm ${
-                          fieldErrors.date ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
-                        }`}
+                        className={`w-full px-3 py-2 border rounded-lg text-sm ${fieldErrors.date ? 'border-red-400 bg-red-50/40' : 'border-slate-300'
+                          }`}
                       />
                       {fieldErrors.date && (
                         <p className="mt-1 text-xs text-red-600">{fieldErrors.date}</p>
@@ -355,22 +368,20 @@ export default function BookAppointmentPage() {
                       <button
                         type="button"
                         onClick={() => setType('IN_PERSON')}
-                        className={`p-3 rounded-lg border text-sm font-medium flex items-center justify-center gap-2 ${
-                          type === 'IN_PERSON'
+                        className={`p-3 rounded-lg border text-sm font-medium flex items-center justify-center gap-2 ${type === 'IN_PERSON'
                             ? 'border-teal-600 bg-teal-50 text-teal-800'
                             : 'border-slate-300 text-slate-700'
-                        }`}
+                          }`}
                       >
                         <MapPin className="w-4 h-4" /> In-Person Visit
                       </button>
                       <button
                         type="button"
                         onClick={() => setType('VIDEO')}
-                        className={`p-3 rounded-lg border text-sm font-medium flex items-center justify-center gap-2 ${
-                          type === 'VIDEO'
+                        className={`p-3 rounded-lg border text-sm font-medium flex items-center justify-center gap-2 ${type === 'VIDEO'
                             ? 'border-teal-600 bg-teal-50 text-teal-800'
                             : 'border-slate-300 text-slate-700'
-                        }`}
+                          }`}
                       >
                         <Video className="w-4 h-4" /> Video Consultation
                       </button>
@@ -394,11 +405,10 @@ export default function BookAppointmentPage() {
                                 setSelectedSlot(slot.startTime);
                                 clearFieldError('selectedSlot');
                               }}
-                              className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${
-                                selectedSlot === slot.startTime
+                              className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${selectedSlot === slot.startTime
                                   ? 'bg-teal-600 text-white border-teal-600'
                                   : 'bg-white text-slate-700 border-slate-300 hover:border-teal-500'
-                              }`}
+                                }`}
                             >
                               {slot.startTime}
                             </button>

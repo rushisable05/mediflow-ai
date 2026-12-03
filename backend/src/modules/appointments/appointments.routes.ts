@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { prisma } from '../../config/prisma';
 import { requireAuth, requireRole } from '../../middleware/auth';
 import { doubleCsrfProtection } from '../../middleware/csrf';
-import { publicApiRateLimiter } from '../../middleware/rateLimit';
+import { bookingRateLimiter, publicApiRateLimiter } from '../../middleware/rateLimit';
 import { validateBody } from '../../middleware/validate';
 import { getAvailableSlotsForDate, minutesToTime, timeToMinutes } from './slots.service';
 import { enqueueNotification } from '../../workers/queues';
@@ -92,7 +92,7 @@ router.get(
 
 router.post(
   '/public/book',
-  publicApiRateLimiter,
+  bookingRateLimiter,
   validateBody(publicBookSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -134,11 +134,49 @@ router.post(
             });
           }
 
-          let patient = await tx.patient.findFirst({
+          // Anti-spam: limit active bookings per patient email/phone
+          const existingPatient = await tx.patient.findFirst({
             where: {
               OR: [{ email: data.email.toLowerCase() }, { phone: data.phone }],
             },
           });
+
+          if (existingPatient) {
+            const activeStatuses = [
+              AppointmentStatus.CONFIRMED,
+              AppointmentStatus.CHECKED_IN,
+              AppointmentStatus.IN_PROGRESS,
+            ];
+            const sameDayActive = await tx.appointment.findFirst({
+              where: {
+                patientId: existingPatient.id,
+                appointmentDate: targetDate,
+                status: { in: activeStatuses },
+              },
+            });
+            if (sameDayActive) {
+              throw Object.assign(
+                new Error('You already have an active appointment on this date.'),
+                { statusCode: 409 }
+              );
+            }
+
+            const upcomingActiveCount = await tx.appointment.count({
+              where: {
+                patientId: existingPatient.id,
+                appointmentDate: { gte: new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`) },
+                status: { in: activeStatuses },
+              },
+            });
+            if (upcomingActiveCount >= 2) {
+              throw Object.assign(
+                new Error('Maximum 2 active upcoming appointments allowed per patient.'),
+                { statusCode: 409 }
+              );
+            }
+          }
+
+          let patient = existingPatient;
 
           if (!patient) {
             patient = await tx.patient.create({

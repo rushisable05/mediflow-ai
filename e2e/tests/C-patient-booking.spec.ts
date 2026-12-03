@@ -12,9 +12,10 @@ test.describe('Suite C: Public Patient No-Login Booking', () => {
   test('patient books an appointment without login and receives booking reference', async ({ page }) => {
     await page.goto('/book');
 
+    const uniquePhone = `9${String(Date.now()).slice(-9)}`;
     await page.fill('input[placeholder="Priya Nair"]', 'E2E Test Patient');
     await page.fill('input[placeholder="priya@example.com"]', `e2e.${Date.now()}@example.com`);
-    await page.fill('input[placeholder="9876543210"]', '9999888877');
+    await page.fill('input[placeholder="9876543210"]', uniquePhone);
 
     const workingDate = getNextWorkingDate(1);
     await page.fill('input[type="date"]', workingDate);

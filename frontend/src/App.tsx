@@ -3,6 +3,7 @@ import { Routes, Route } from 'react-router-dom';
 import { ProtectedRoute } from './components/ProtectedRoute';
 
 const HomePage = lazy(() => import('./pages/public/HomePage'));
+const PatientRegisterPage = lazy(() => import('./pages/public/PatientRegisterPage'));
 const BookAppointmentPage = lazy(() => import('./pages/public/BookAppointmentPage'));
 const ManageAppointmentPage = lazy(() => import('./pages/public/ManageAppointmentPage'));
 const VideoJoinPage = lazy(() => import('./pages/public/VideoJoinPage'));
@@ -24,6 +25,7 @@ export default function App() {
       <Routes>
         {/* Public Patient Portal (No Login Required) */}
         <Route path="/" element={<HomePage />} />
+        <Route path="/register" element={<PatientRegisterPage />} />
         <Route path="/book" element={<BookAppointmentPage />} />
         <Route path="/manage-appointment" element={<ManageAppointmentPage />} />
         <Route path="/video-join" element={<VideoJoinPage />} />

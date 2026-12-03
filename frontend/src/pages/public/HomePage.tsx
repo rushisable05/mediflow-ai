@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Stethoscope, Calendar, Search, ShieldCheck, Clock, Video, Users } from 'lucide-react';
+import { Stethoscope, Calendar, Search, ShieldCheck, Clock, Video, Users, UserPlus } from 'lucide-react';
 import { apiRequest } from '../../api/client';
+import { ClinicChatbot } from '../../components/ClinicChatbot';
 
 interface PublicInfo {
   clinic: {
@@ -93,20 +94,27 @@ export default function HomePage() {
               consultation. Receive instant booking reference and automated reminders.
             </p>
 
-            <div className="mt-8 flex flex-wrap gap-4">
+            <div className="mt-8 flex flex-wrap gap-3">
               <Link
-                to="/book"
+                to="/register"
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-teal-600 text-white font-medium hover:bg-teal-700"
               >
+                <UserPlus className="w-4 h-4" />
+                Register &amp; Book
+              </Link>
+              <Link
+                to="/book"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-slate-900 text-white font-medium hover:bg-slate-800"
+              >
                 <Calendar className="w-4 h-4" />
-                Book Appointment
+                Quick Book
               </Link>
               <Link
                 to="/manage-appointment"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-white text-slate-700 font-medium border border-slate-300 hover:bg-slate-50"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-white text-slate-700 font-medium border border-slate-300 hover:bg-slate-50"
               >
                 <Search className="w-4 h-4" />
-                Check / Reschedule Booking
+                Check / Reschedule
               </Link>
             </div>
 
@@ -186,6 +194,7 @@ export default function HomePage() {
           </div>
         </div>
       </footer>
+      <ClinicChatbot floating />
     </div>
   );
 }

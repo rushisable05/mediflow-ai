@@ -28,23 +28,85 @@ function resolveNaturalDate(message: string): string {
   return now.toISOString().slice(0, 10);
 }
 
+async function buildSmartFallbackReply(message: string): Promise<AiChatResult> {
+  const lower = message.toLowerCase();
+  const [clinic, doctor] = await Promise.all([
+    prisma.clinicSettings.findFirst(),
+    prisma.doctorProfile.findFirst({ include: { user: { select: { fullName: true } } } }),
+  ]);
+
+  const clinicName = clinic?.clinicName ?? 'MediFlow Care Clinic';
+  const doctorName = doctor?.user.fullName ?? 'Dr. Aarav Sharma';
+  const fee = doctor?.consultationFee ?? 500;
+
+  if (/^(hi|hello|hey|namaste|hii)\b/.test(lower.trim())) {
+    return {
+      reply: `Hello! Welcome to ${clinicName}. I can help you check live appointment slots, clinic timings, consultation fee (₹${fee}), video consultations, or rescheduling. What would you like to know?`,
+    };
+  }
+
+  if (lower.includes('timing') || lower.includes('hour') || lower.includes('open') || lower.includes('close') || lower.includes('sunday')) {
+    return {
+      reply: `${clinicName} is open Monday–Friday from 09:00 to 17:00 (lunch break 13:00–14:00) and Saturday from 09:00 to 14:00. The clinic is closed on Sundays.`,
+    };
+  }
+
+  if (lower.includes('fee') || lower.includes('cost') || lower.includes('price') || lower.includes('charge')) {
+    return {
+      reply: `The consultation fee for ${doctorName} (${doctor?.qualifications ?? 'MBBS, MD'}) is ₹${fee} per visit (${clinic?.slotDurationMinutes ?? 15}-minute slot).`,
+    };
+  }
+
+  if (lower.includes('address') || lower.includes('location') || lower.includes('where') || lower.includes('contact') || lower.includes('phone')) {
+    return {
+      reply: `${clinicName} is located at ${clinic?.address ?? '101 Health Avenue, Indiranagar, Bengaluru'}. Helpline: ${clinic?.phone ?? '+91-80-4000-1234'}.`,
+    };
+  }
+
+  if (lower.includes('reschedule') || lower.includes('cancel') || lower.includes('change')) {
+    return {
+      reply: `To reschedule or cancel, open "Manage Booking" (/manage-appointment) and enter your Booking Reference (e.g. MF-2026-XXXXXX) along with your registered email or 10-digit mobile number.`,
+    };
+  }
+
+  if (lower.includes('video') || lower.includes('online')) {
+    return {
+      reply: `We offer private, non-recorded Jitsi video consultations. Register at /register, select "Video" mode, and you will receive a direct HTTPS video link by email (plus an alert when the Doctor joins).`,
+    };
+  }
+
+  if (lower.includes('register') || (lower.includes('how') && lower.includes('book'))) {
+    return {
+      reply: `New patients register once at /register (Full Name, Email, 10-digit Mobile) and then select an available date and time slot. Returning patients can book directly at /book using their registered details.`,
+    };
+  }
+
+  if (lower.includes('queue') || lower.includes('token') || lower.includes('walk')) {
+    return {
+      reply: `Daily queue tokens (Q-001, Q-002...) are assigned at reception upon check-in or walk-in. You can view the live "Now Serving" token on the Home Page.`,
+    };
+  }
+
+  const candidateDate = resolveNaturalDate(message);
+  const slotResult = await getAvailableSlotsForDate(candidateDate);
+  const reply = slotResult.available
+    ? `Here are the live available slots for ${slotResult.date} at ${clinicName} (${slotResult.slotDurationMinutes} min each). Click a slot below to select it:`
+    : `For ${slotResult.date}: ${slotResult.reason ?? 'No slots available.'} Please try another working day (Mon–Sat).`;
+
+  return {
+    reply,
+    suggestedDate: slotResult.date,
+    suggestedSlots: slotResult.slots.slice(0, 8),
+  };
+}
+
 export async function runAppointmentAssistant(message: string): Promise<AiChatResult> {
   const startedAt = Date.now();
   const candidateDate = resolveNaturalDate(message);
 
   // Fallback deterministic assistant when OPENAI_API_KEY is not configured
   if (!openai) {
-    const slotResult = await getAvailableSlotsForDate(candidateDate);
-    const clinic = await prisma.clinicSettings.findFirst();
-    const reply = slotResult.available
-      ? `Here are the real available slots for ${slotResult.date} at ${clinic?.clinicName ?? 'MediFlow Clinic'} (${slotResult.slotDurationMinutes} min each). Please click a slot below and complete the booking form to confirm.`
-      : `For ${slotResult.date}: ${slotResult.reason ?? 'No slots available.'} Please try another date.`;
-
-    return {
-      reply,
-      suggestedDate: slotResult.date,
-      suggestedSlots: slotResult.slots.slice(0, 8),
-    };
+    return buildSmartFallbackReply(message);
   }
 
   try {
@@ -163,11 +225,6 @@ export async function runAppointmentAssistant(message: string): Promise<AiChatRe
     };
   } catch (err) {
     console.error('[AI Assistant Error]', (err as Error).message);
-    const slotResult = await getAvailableSlotsForDate(candidateDate);
-    return {
-      reply: `Here are the live available slots for ${slotResult.date}. Please select one to proceed.`,
-      suggestedDate: slotResult.date,
-      suggestedSlots: slotResult.slots.slice(0, 8),
-    };
+    return buildSmartFallbackReply(message);
   }
 }

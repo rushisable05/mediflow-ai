@@ -84,7 +84,7 @@ export default function HomePage() {
         <div className="grid lg:grid-cols-3 gap-8 items-start">
           <div className="lg:col-span-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-medium border border-teal-200 mb-4">
-              No Patient Login Required
+              AI-Powered Care · One-Time Quick Registration
             </span>
             <h1 className="text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
               Book Your Clinic Visit in Under 60 Seconds

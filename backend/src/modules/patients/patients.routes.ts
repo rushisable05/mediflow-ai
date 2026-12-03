@@ -45,18 +45,10 @@ router.post(
       const dob = data.dateOfBirth ? new Date(`${data.dateOfBirth}T00:00:00.000Z`) : null;
 
       if (existing) {
-        const updated = await prisma.patient.update({
-          where: { id: existing.id },
-          data: {
-            fullName: data.fullName,
-            gender: data.gender ?? existing.gender,
-            dateOfBirth: dob ?? existing.dateOfBirth,
-            consentGiven: true,
-            consentAt: new Date(),
-          },
-          select: { publicRef: true, fullName: true, email: true, phone: true, gender: true },
+        res.status(409).json({
+          error: `You are already registered (Patient ID: ${existing.publicRef}). Duplicate registration is not allowed — please proceed to Book Appointment.`,
+          publicRef: existing.publicRef,
         });
-        res.json({ patient: updated, alreadyRegistered: true });
         return;
       }
 

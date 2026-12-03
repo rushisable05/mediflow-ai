@@ -10,10 +10,11 @@ test.describe('Suite D: Appointment Rules & Concurrency', () => {
     test.skip(!slotsJson.slots?.length, 'No available slots on target test date');
 
     const targetSlot = slotsJson.slots[0].startTime;
+    const ts = Date.now();
     const payloadA = {
       fullName: 'Concurrent Patient A',
-      email: `conc.a.${Date.now()}@example.com`,
-      phone: '9800000001',
+      email: `conc.a.${ts}@example.com`,
+      phone: `98${String(ts).slice(-8)}`,
       appointmentDate: tomorrow,
       startTime: targetSlot,
       type: 'IN_PERSON',
@@ -22,9 +23,15 @@ test.describe('Suite D: Appointment Rules & Concurrency', () => {
     const payloadB = {
       ...payloadA,
       fullName: 'Concurrent Patient B',
-      email: `conc.b.${Date.now()}@example.com`,
-      phone: '9800000002',
+      email: `conc.b.${ts}@example.com`,
+      phone: `97${String(ts).slice(-8)}`,
     };
+
+    // Register both patients first
+    await Promise.all([
+      request.post(`${API}/api/patients/public/register`, { data: payloadA }),
+      request.post(`${API}/api/patients/public/register`, { data: payloadB }),
+    ]);
 
     const [resA, resB] = await Promise.all([
       request.post(`${API}/api/appointments/public/book`, { data: payloadA }),

@@ -211,7 +211,10 @@ export default function BookAppointmentPage() {
                 <div>
                   <h1 className="text-2xl font-bold text-slate-900">Book Clinic Appointment</h1>
                   <p className="text-sm text-slate-500 mt-0.5">
-                    No account required · Anti-spam protected (max 1 booking/day per patient)
+                    Registered patients only · New patient?{' '}
+                    <Link to="/register" className="text-teal-700 font-medium underline">
+                      Register first
+                    </Link>
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs font-medium">
@@ -230,8 +233,16 @@ export default function BookAppointmentPage() {
               </div>
 
               {error && (
-                <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-                  {error}
+                <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 space-y-2">
+                  <p>{error}</p>
+                  {error.toLowerCase().includes('registration is required') && (
+                    <Link
+                      to="/register"
+                      className="inline-block px-3 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-medium hover:bg-teal-700"
+                    >
+                      Go to Patient Registration →
+                    </Link>
+                  )}
                 </div>
               )}
 

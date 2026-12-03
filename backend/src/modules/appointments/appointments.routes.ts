@@ -134,71 +134,64 @@ router.post(
             });
           }
 
-          // Anti-spam: limit active bookings per patient email/phone
+          // Patient must be registered before booking an appointment
           const existingPatient = await tx.patient.findFirst({
             where: {
-              OR: [{ email: data.email.toLowerCase() }, { phone: data.phone }],
+              email: data.email.toLowerCase(),
+              phone: data.phone,
             },
           });
 
-          if (existingPatient) {
-            const activeStatuses = [
-              AppointmentStatus.CONFIRMED,
-              AppointmentStatus.CHECKED_IN,
-              AppointmentStatus.IN_PROGRESS,
-            ];
-            const sameDayActive = await tx.appointment.findFirst({
-              where: {
-                patientId: existingPatient.id,
-                appointmentDate: targetDate,
-                status: { in: activeStatuses },
-              },
-            });
-            if (sameDayActive) {
-              throw Object.assign(
-                new Error('You already have an active appointment on this date.'),
-                { statusCode: 409 }
-              );
-            }
-
-            const upcomingActiveCount = await tx.appointment.count({
-              where: {
-                patientId: existingPatient.id,
-                appointmentDate: { gte: new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`) },
-                status: { in: activeStatuses },
-              },
-            });
-            if (upcomingActiveCount >= 2) {
-              throw Object.assign(
-                new Error('Maximum 2 active upcoming appointments allowed per patient.'),
-                { statusCode: 409 }
-              );
-            }
+          if (!existingPatient) {
+            throw Object.assign(
+              new Error(
+                'Patient registration is required before booking. Please register first with your email and mobile number.'
+              ),
+              { statusCode: 403 }
+            );
           }
 
-          let patient = existingPatient;
-
-          if (!patient) {
-            patient = await tx.patient.create({
-              data: {
-                publicRef: `PAT-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
-                fullName: data.fullName,
-                email: data.email.toLowerCase(),
-                phone: data.phone,
-                consentGiven: true,
-                consentAt: new Date(),
-              },
-            });
-          } else {
-            patient = await tx.patient.update({
-              where: { id: patient.id },
-              data: {
-                fullName: data.fullName,
-                consentGiven: true,
-                consentAt: new Date(),
-              },
-            });
+          const activeStatuses = [
+            AppointmentStatus.CONFIRMED,
+            AppointmentStatus.CHECKED_IN,
+            AppointmentStatus.IN_PROGRESS,
+          ];
+          const sameDayActive = await tx.appointment.findFirst({
+            where: {
+              patientId: existingPatient.id,
+              appointmentDate: targetDate,
+              status: { in: activeStatuses },
+            },
+          });
+          if (sameDayActive) {
+            throw Object.assign(
+              new Error('You already have an active appointment on this date.'),
+              { statusCode: 409 }
+            );
           }
+
+          const upcomingActiveCount = await tx.appointment.count({
+            where: {
+              patientId: existingPatient.id,
+              appointmentDate: { gte: new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`) },
+              status: { in: activeStatuses },
+            },
+          });
+          if (upcomingActiveCount >= 2) {
+            throw Object.assign(
+              new Error('Maximum 2 active upcoming appointments allowed per patient.'),
+              { statusCode: 409 }
+            );
+          }
+
+          const patient = await tx.patient.update({
+            where: { id: existingPatient.id },
+            data: {
+              fullName: data.fullName,
+              consentGiven: true,
+              consentAt: new Date(),
+            },
+          });
 
           const appointment = await tx.appointment.create({
             data: {
@@ -276,8 +269,8 @@ router.post(
       });
     } catch (err) {
       const statusCode = (err as { statusCode?: number }).statusCode;
-      if (statusCode === 409) {
-        res.status(409).json({ error: (err as Error).message });
+      if (statusCode === 409 || statusCode === 403) {
+        res.status(statusCode).json({ error: (err as Error).message });
         return;
       }
       // Prisma serialization or unique constraint conflict

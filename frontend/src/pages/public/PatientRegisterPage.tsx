@@ -239,8 +239,16 @@ export default function PatientRegisterPage() {
               </div>
 
               {error && (
-                <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-                  {error}
+                <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 space-y-2">
+                  <p>{error}</p>
+                  {error.toLowerCase().includes('already registered') && (
+                    <Link
+                      to="/book"
+                      className="inline-block px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+                    >
+                      Proceed to Book Appointment →
+                    </Link>
+                  )}
                 </div>
               )}
 

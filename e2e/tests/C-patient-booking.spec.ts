@@ -8,14 +8,18 @@ function getNextWorkingDate(offsetDays = 1): string {
   return d.toISOString().slice(0, 10);
 }
 
-test.describe('Suite C: Public Patient No-Login Booking', () => {
-  test('patient books an appointment without login and receives booking reference', async ({ page }) => {
-    await page.goto('/book');
+test.describe('Suite C: Public Patient Registration & Booking', () => {
+  test('patient registers once and books an appointment without login', async ({ page }) => {
+    await page.goto('/register');
 
     const uniquePhone = `9${String(Date.now()).slice(-9)}`;
     await page.fill('input[placeholder="Priya Nair"]', 'E2E Test Patient');
     await page.fill('input[placeholder="priya@example.com"]', `e2e.${Date.now()}@example.com`);
     await page.fill('input[placeholder="9876543210"]', uniquePhone);
+    await page.check('input[type="checkbox"]');
+    await page.click('button[type="submit"]');
+
+    await expect(page.getByText(/Registered:/)).toBeVisible({ timeout: 10_000 });
 
     const workingDate = getNextWorkingDate(1);
     await page.fill('input[type="date"]', workingDate);
@@ -27,12 +31,8 @@ test.describe('Suite C: Public Patient No-Login Booking', () => {
     await expect(firstSlot).toBeVisible({ timeout: 10_000 });
     await firstSlot.click();
 
-    await page.check('input[type="checkbox"]');
     await page.click('button[type="submit"]');
-    await page.getByRole('button', { name: 'Confirm Appointment' }).click();
 
-    await expect(page.getByText('Appointment Confirmed')).toBeVisible({ timeout: 10_000 });
-    const refText = await page.getByTestId('booking-reference').textContent();
-    expect(refText).toMatch(/^MF-\d{4}-[A-F0-9]+$/);
+    await expect(page.getByText('Registration & Booking Complete')).toBeVisible({ timeout: 10_000 });
   });
 });

@@ -45,13 +45,43 @@ describe('Integration Testing: Public APIs, Booking Lifecycle & Webhooks', () =>
     expect(pastRes.body.available).toBe(false);
   });
 
-  it('completes no-login book -> lookup -> cancel lifecycle', async () => {
+  it('requires registration, blocks duplicate registration, and completes book -> lookup -> cancel', async () => {
     const monday = getNextMonday();
     const slotsRes = await request(app).get(`/api/appointments/public/slots?date=${monday}`);
     const slot = slotsRes.body.slots[slotsRes.body.slots.length - 1].startTime;
     const uniqueSuffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
     const email = `vitest.${uniqueSuffix}@example.com`;
     const phone = `98${uniqueSuffix.slice(-8)}`;
+
+    // Booking without registering must be blocked (403)
+    const unregRes = await request(app).post('/api/appointments/public/book').send({
+      fullName: 'Vitest Integration Patient',
+      email,
+      phone,
+      appointmentDate: monday,
+      startTime: slot,
+      type: 'IN_PERSON',
+      consentGiven: true,
+    });
+    expect(unregRes.status).toBe(403);
+
+    // Register patient once (201)
+    const regRes = await request(app).post('/api/patients/public/register').send({
+      fullName: 'Vitest Integration Patient',
+      email,
+      phone,
+      consentGiven: true,
+    });
+    expect(regRes.status).toBe(201);
+
+    // Duplicate registration must be blocked (409)
+    const dupRegRes = await request(app).post('/api/patients/public/register').send({
+      fullName: 'Vitest Integration Patient',
+      email,
+      phone,
+      consentGiven: true,
+    });
+    expect(dupRegRes.status).toBe(409);
 
     const bookRes = await request(app).post('/api/appointments/public/book').send({
       fullName: 'Vitest Integration Patient',

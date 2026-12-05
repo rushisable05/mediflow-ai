@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Search } from 'lucide-react';
-import { apiRequest } from '../../api/client';
+import { ArrowLeft, Search, FileDown } from 'lucide-react';
+import { apiRequest, downloadFile } from '../../api/client';
 import { validateBookingReference, validateEmail, validatePhone } from '../../utils/validation';
 
 interface AppointmentSummary {
@@ -14,6 +14,7 @@ interface AppointmentSummary {
   reason: string | null;
   patientName: string;
   videoJoinToken: string | null;
+  hasConsultation?: boolean;
 }
 
 export default function ManageAppointmentPage() {
@@ -162,6 +163,34 @@ export default function ManageAppointmentPage() {
                 <p><strong>Date & Time:</strong> {appointment.appointmentDate} · {appointment.startTime}</p>
                 <p><strong>Status:</strong> <span className="font-semibold">{appointment.status}</span></p>
               </div>
+
+              {appointment.hasConsultation && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      await downloadFile(
+                        '/api/appointments/public/prescription.pdf',
+                        `prescription-${appointment.bookingReference}.pdf`,
+                        {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            bookingReference: appointment.bookingReference,
+                            contact: contact.trim(),
+                          }),
+                        }
+                      );
+                    } catch (err) {
+                      setError((err as Error).message);
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-lg bg-teal-600 text-white text-xs font-medium hover:bg-teal-700 flex items-center justify-center gap-2"
+                >
+                  <FileDown className="w-4 h-4" /> Download e-Prescription (PDF)
+                </button>
+              )}
 
               {appointment.status !== 'CANCELLED' && (
                 <div className="space-y-3">

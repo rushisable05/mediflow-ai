@@ -55,3 +55,30 @@ export async function apiRequest<T>(
 
   return res.json() as Promise<T>;
 }
+
+export async function downloadFile(
+  path: string,
+  filename: string,
+  options: RequestInit = {}
+): Promise<void> {
+  const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
+  const res = await fetch(url, {
+    ...options,
+    credentials: 'include',
+  });
+
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errBody.error || `Download failed (${res.status})`);
+  }
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}

@@ -1,11 +1,13 @@
 import { Router, Request, Response, NextFunction } from 'express';
-import { StaffRole } from '@prisma/client';
+import { AppointmentStatus, StaffRole } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../config/prisma';
 import { requireAuth, requireRole } from '../../middleware/auth';
 import { doubleCsrfProtection } from '../../middleware/csrf';
 import { validateBody } from '../../middleware/validate';
 import { recordAuditLog } from '../../utils/audit';
+import { enqueueNotification } from '../../workers/queues';
+import { buildPrescriptionPdfForAppointment } from './prescription-pdf.service';
 
 const router = Router();
 
@@ -38,6 +40,43 @@ router.get('/patient/:patientId', async (req: Request, res: Response, next: Next
   }
 });
 
+router.get('/:appointmentId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const consultation = await prisma.consultation.findUnique({
+      where: { appointmentId: String(req.params.appointmentId) },
+    });
+    res.json({ consultation });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/:appointmentId/prescription.pdf', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const appointmentId = String(req.params.appointmentId);
+    const pdf = await buildPrescriptionPdfForAppointment(appointmentId);
+    if (!pdf) {
+      res.status(404).json({ error: 'Consultation or prescription not found for this appointment' });
+      return;
+    }
+
+    await recordAuditLog({
+      actorUserId: req.session.user!.id,
+      actorRole: StaffRole.DOCTOR,
+      action: 'PRESCRIPTION_PDF_DOWNLOADED',
+      resourceType: 'consultation',
+      resourceId: pdf.consultationId,
+      req,
+    });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="prescription-${pdf.bookingReference}.pdf"`);
+    res.send(pdf.buffer);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post(
   '/',
   doubleCsrfProtection,
@@ -47,6 +86,7 @@ router.post(
       const data = req.body as z.infer<typeof consultationSchema>;
       const appointment = await prisma.appointment.findUnique({
         where: { id: data.appointmentId },
+        include: { patient: true },
       });
 
       if (!appointment) {
@@ -83,6 +123,20 @@ router.post(
         resourceId: consultation.id,
         req,
       });
+
+      if (appointment.status === AppointmentStatus.COMPLETED) {
+        await enqueueNotification({
+          eventType: 'APPOINTMENT_COMPLETED_THANK_YOU',
+          patientId: appointment.patientId,
+          appointmentId: appointment.id,
+          email: appointment.patient.email,
+          phone: appointment.patient.phone,
+          fullName: appointment.patient.fullName,
+          bookingReference: appointment.bookingReference,
+          appointmentDate: appointment.appointmentDate.toISOString().slice(0, 10),
+          startTime: appointment.startTime,
+        });
+      }
 
       res.status(201).json({ consultation });
     } catch (err) {

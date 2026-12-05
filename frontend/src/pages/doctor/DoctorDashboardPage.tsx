@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Users, Calendar, BarChart3, Mail, Clock, Shield, Video, Sparkles, RefreshCw, Trash2, Send } from 'lucide-react';
-import { apiRequest } from '../../api/client';
+import { LogOut, Users, Calendar, BarChart3, Mail, Clock, Shield, Video, Sparkles, RefreshCw, Trash2, Send, FileText, Download, X } from 'lucide-react';
+import { apiRequest, downloadFile } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { validateFullName, validatePassword, validateUserId } from '../../utils/validation';
 
@@ -32,6 +32,7 @@ interface AppointmentItem {
   status: string;
   patient: { id: string; fullName: string; phone: string; email: string };
   videoSession?: { roomName: string; status: string } | null;
+  consultation?: { id: string } | null;
 }
 
 interface QueueItem {
@@ -108,6 +109,83 @@ export default function DoctorDashboardPage() {
   const [leaveReason, setLeaveReason] = useState('');
   const [doctorReplies, setDoctorReplies] = useState<Record<string, string>>({});
   const [showArchived, setShowArchived] = useState(false);
+
+  // Consultation & e-Prescription Modal state
+  const [rxAppointment, setRxAppointment] = useState<AppointmentItem | null>(null);
+  const [rxChiefComplaint, setRxChiefComplaint] = useState('');
+  const [rxDiagnosis, setRxDiagnosis] = useState('');
+  const [rxPrescription, setRxPrescription] = useState('');
+  const [rxClinicalNotes, setRxClinicalNotes] = useState('');
+  const [rxFollowUpDate, setRxFollowUpDate] = useState('');
+  const [rxSaving, setRxSaving] = useState(false);
+  const [rxLoading, setRxLoading] = useState(false);
+
+  const openRxModal = async (a: AppointmentItem) => {
+    setRxAppointment(a);
+    setRxChiefComplaint('');
+    setRxDiagnosis('');
+    setRxPrescription('');
+    setRxClinicalNotes('');
+    setRxFollowUpDate('');
+    setRxLoading(true);
+    try {
+      const res = await apiRequest<{
+        consultation: {
+          chiefComplaint: string;
+          diagnosis: string | null;
+          prescription: string | null;
+          clinicalNotes: string;
+          followUpDate: string | null;
+        } | null;
+      }>(`/api/consultations/${a.id}`);
+      if (res.consultation) {
+        setRxChiefComplaint(res.consultation.chiefComplaint || '');
+        setRxDiagnosis(res.consultation.diagnosis || '');
+        setRxPrescription(res.consultation.prescription || '');
+        setRxClinicalNotes(res.consultation.clinicalNotes || '');
+        setRxFollowUpDate(res.consultation.followUpDate ? res.consultation.followUpDate.slice(0, 10) : '');
+      }
+    } catch (err) {
+      setStatusMsg((err as Error).message);
+    } finally {
+      setRxLoading(false);
+    }
+  };
+
+  const handleSaveConsultation = async (andDownloadPdf: boolean) => {
+    if (!rxAppointment) return;
+    setRxSaving(true);
+    try {
+      await apiRequest('/api/consultations', {
+        method: 'POST',
+        body: JSON.stringify({
+          appointmentId: rxAppointment.id,
+          chiefComplaint: rxChiefComplaint,
+          clinicalNotes: rxClinicalNotes || 'Consultation completed.',
+          diagnosis: rxDiagnosis || undefined,
+          prescription: rxPrescription || undefined,
+          followUpDate: rxFollowUpDate || undefined,
+        }),
+      });
+      if (andDownloadPdf) {
+        await downloadFile(
+          `/api/consultations/${rxAppointment.id}/prescription.pdf`,
+          `prescription-${rxAppointment.bookingReference}.pdf`
+        );
+      }
+      setStatusMsg(
+        andDownloadPdf
+          ? `e-Prescription saved & PDF downloaded for ${rxAppointment.bookingReference}.`
+          : `Consultation saved for ${rxAppointment.bookingReference}.`
+      );
+      setRxAppointment(null);
+      loadAll();
+    } catch (err) {
+      setStatusMsg((err as Error).message);
+    } finally {
+      setRxSaving(false);
+    }
+  };
 
   const loadAll = async () => {
     // Load fast DB metrics immediately so the first screen renders without waiting on AI
@@ -502,6 +580,33 @@ export default function DoctorDashboardPage() {
                             Mark Complete
                           </button>
                         )}
+                        {a.status !== 'CANCELLED' && (
+                          <button
+                            type="button"
+                            onClick={() => openRxModal(a)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-teal-600 text-white text-xs hover:bg-teal-700"
+                          >
+                            <FileText className="w-3 h-3" /> {a.consultation ? 'Edit Rx' : 'Write Rx'}
+                          </button>
+                        )}
+                        {a.consultation && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await downloadFile(
+                                  `/api/consultations/${a.id}/prescription.pdf`,
+                                  `prescription-${a.bookingReference}.pdf`
+                                );
+                              } catch (err) {
+                                setStatusMsg((err as Error).message);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-teal-600 text-teal-700 text-xs hover:bg-teal-50"
+                          >
+                            <Download className="w-3 h-3" /> e-Rx PDF
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -762,6 +867,112 @@ export default function DoctorDashboardPage() {
           </div>
         )}
       </div>
+
+      {rxAppointment && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Consultation & e-Prescription</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {rxAppointment.patient.fullName} · {rxAppointment.bookingReference} · {rxAppointment.appointmentDate.slice(0, 10)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRxAppointment(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {rxLoading ? (
+              <p className="text-sm text-slate-500 py-8 text-center">Loading consultation...</p>
+            ) : (
+              <div className="space-y-3 text-sm">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Chief Complaint *</label>
+                  <input
+                    type="text"
+                    required
+                    value={rxChiefComplaint}
+                    onChange={(e) => setRxChiefComplaint(e.target.value)}
+                    placeholder="e.g. Fever and sore throat for 3 days"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Diagnosis</label>
+                  <input
+                    type="text"
+                    value={rxDiagnosis}
+                    onChange={(e) => setRxDiagnosis(e.target.value)}
+                    placeholder="e.g. Acute Viral Pharyngitis"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Rx (Prescription / Medicines)</label>
+                  <textarea
+                    rows={4}
+                    value={rxPrescription}
+                    onChange={(e) => setRxPrescription(e.target.value)}
+                    placeholder={"1. Tab. Paracetamol 500mg - 1 tab SOS for fever (max 3/day)\n2. Warm saline gargles - 3 times daily for 5 days"}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Clinical Notes & Advice *</label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={rxClinicalNotes}
+                    onChange={(e) => setRxClinicalNotes(e.target.value)}
+                    placeholder="Rest, adequate hydration, avoid cold drinks..."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Follow-up Date</label>
+                  <input
+                    type="date"
+                    value={rxFollowUpDate}
+                    onChange={(e) => setRxFollowUpDate(e.target.value)}
+                    className="px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+
+                <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setRxAppointment(null)}
+                    className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={rxSaving || rxChiefComplaint.trim().length < 2}
+                    onClick={() => handleSaveConsultation(false)}
+                    className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    Save Consultation
+                  </button>
+                  <button
+                    type="button"
+                    disabled={rxSaving || rxChiefComplaint.trim().length < 2}
+                    onClick={() => handleSaveConsultation(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-teal-600 text-white text-xs font-medium hover:bg-teal-700 disabled:opacity-40"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Save & Download e-Rx PDF
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import { bookingRateLimiter, publicApiRateLimiter } from '../../middleware/rateL
 import { validateBody } from '../../middleware/validate';
 import { getAvailableSlotsForDate, minutesToTime, timeToMinutes } from './slots.service';
 import { enqueueNotification } from '../../workers/queues';
+import { buildPrescriptionPdfForAppointment } from '../consultations/prescription-pdf.service';
 
 const router = Router();
 
@@ -295,6 +296,7 @@ router.post(
         include: {
           patient: true,
           videoSession: { select: { patientJoinToken: true, status: true } },
+          consultation: { select: { id: true } },
         },
       });
 
@@ -318,8 +320,60 @@ router.post(
           reason: appointment.reason,
           patientName: appointment.patient.fullName,
           videoJoinToken: appointment.videoSession?.patientJoinToken ?? null,
+          hasConsultation: Boolean(appointment.consultation),
         },
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+const publicPrescriptionSchema = z.object({
+  bookingReference: z.string().trim().min(6).max(30),
+  contact: z.string().trim().min(5).max(120).optional(),
+  accessToken: z.string().trim().optional(),
+});
+
+router.post(
+  '/public/prescription.pdf',
+  publicApiRateLimiter,
+  validateBody(publicPrescriptionSchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { bookingReference, contact, accessToken } = req.body as z.infer<
+        typeof publicPrescriptionSchema
+      >;
+      const appointment = await prisma.appointment.findUnique({
+        where: { bookingReference },
+        include: { patient: true },
+      });
+
+      if (!appointment) {
+        res.status(404).json({ error: 'Appointment not found' });
+        return;
+      }
+
+      const tokenOk = accessToken && hashToken(accessToken) === appointment.accessTokenHash;
+      const contactOk =
+        contact &&
+        (appointment.patient.email.toLowerCase() === contact.toLowerCase() ||
+          appointment.patient.phone === contact);
+
+      if (!tokenOk && !contactOk) {
+        res.status(403).json({ error: 'Verification failed for this booking reference' });
+        return;
+      }
+
+      const pdf = await buildPrescriptionPdfForAppointment(appointment.id);
+      if (!pdf) {
+        res.status(404).json({ error: 'Prescription is not available yet for this appointment' });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="prescription-${pdf.bookingReference}.pdf"`);
+      res.send(pdf.buffer);
     } catch (err) {
       next(err);
     }
@@ -542,6 +596,7 @@ router.get(
           videoSession: {
             select: { roomName: true, doctorJoinToken: true, status: true },
           },
+          consultation: req.session.user?.role === StaffRole.DOCTOR ? { select: { id: true } } : false,
         },
       });
 

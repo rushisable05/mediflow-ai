@@ -1,7 +1,8 @@
 import { Worker } from 'bullmq';
 import { env } from '../config/env';
 import { getRedisClient } from '../config/redis';
-import { sendClinicEmail } from '../modules/email/email.service';
+import { sendClinicEmail, EmailAttachment } from '../modules/email/email.service';
+import { buildPrescriptionPdfForAppointment } from '../modules/consultations/prescription-pdf.service';
 import { NotificationJobPayload } from './queues';
 
 export function startWorkers(): void {
@@ -35,6 +36,23 @@ export function startWorkers(): void {
               )}&token=${encodeURIComponent(data.videoJoinToken)}`
             : '';
 
+        let attachments: EmailAttachment[] | undefined;
+        let prescriptionNote = '';
+        if (data.eventType === 'APPOINTMENT_COMPLETED_THANK_YOU' && data.appointmentId) {
+          const pdf = await buildPrescriptionPdfForAppointment(data.appointmentId);
+          if (pdf) {
+            attachments = [
+              {
+                content: pdf.buffer.toString('base64'),
+                filename: `prescription-${pdf.bookingReference}.pdf`,
+                type: 'application/pdf',
+                disposition: 'attachment',
+              },
+            ];
+            prescriptionNote = '\n\nPlease find your digital e-Prescription attached to this email as a PDF.';
+          }
+        }
+
         const body =
           data.customBody ||
           (data.eventType === 'APPOINTMENT_COMPLETED_THANK_YOU'
@@ -42,7 +60,7 @@ export function startWorkers(): void {
                 data.appointmentDate ?? ''
               } (Booking Ref: ${
                 data.bookingReference ?? ''
-              }).\n\nWishing you a speedy recovery and great health ahead!\n\nWarm regards,\nDr. Aarav Sharma & Team\nMediFlow Care Clinic`
+              }).${prescriptionNote}\n\nWishing you a speedy recovery and great health ahead!\n\nWarm regards,\nDr. Aarav Sharma & Team\nMediFlow Care Clinic`
             : `Hello ${data.fullName},\n\nUpdate for booking ${
                 data.bookingReference ?? data.tokenDisplay ?? ''
               }: ${data.eventType.replace(/_/g, ' ')} on ${data.appointmentDate ?? ''} at ${
@@ -53,6 +71,7 @@ export function startWorkers(): void {
           to: data.email,
           subject: subjectMap[data.eventType],
           text: body,
+          attachments,
           patientId: data.patientId,
           appointmentId: data.appointmentId,
           eventType: data.eventType,

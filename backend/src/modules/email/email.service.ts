@@ -7,11 +7,19 @@ if (env.SENDGRID_API_KEY) {
   sgMail.setApiKey(env.SENDGRID_API_KEY);
 }
 
+export interface EmailAttachment {
+  content: string;
+  filename: string;
+  type: string;
+  disposition?: 'attachment' | 'inline';
+}
+
 export interface SendEmailInput {
   to: string;
   subject: string;
   text: string;
   html?: string;
+  attachments?: EmailAttachment[];
   patientId?: string;
   appointmentId?: string;
   eventType: string;
@@ -29,6 +37,7 @@ export async function sendClinicEmail(input: SendEmailInput): Promise<{ sent: bo
         subject: input.subject,
         text: input.text,
         html: input.html ?? input.text.replace(/\n/g, '<br/>'),
+        attachments: input.attachments,
       });
     } catch (err) {
       status = NotificationStatus.FAILED;
@@ -38,7 +47,12 @@ export async function sendClinicEmail(input: SendEmailInput): Promise<{ sent: bo
     }
   } else {
     // Development / sandbox mode without live SendGrid key: log delivery cleanly
-    console.log(`[SendGrid DryRun] To=${input.to} Subject="${input.subject}"`);
+    const attachNames = input.attachments?.map((a) => a.filename).join(', ');
+    console.log(
+      `[SendGrid DryRun] To=${input.to} Subject="${input.subject}"${
+        attachNames ? ` Attachments=[${attachNames}]` : ''
+      }`
+    );
   }
 
   if (input.patientId) {

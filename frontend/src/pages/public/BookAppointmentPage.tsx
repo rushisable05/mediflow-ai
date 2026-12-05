@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CalendarCheck, ArrowLeft, Video, MapPin } from 'lucide-react';
 import { apiRequest } from '../../api/client';
 import { AiAssistantWidget } from '../../components/AiAssistantWidget';
+import { PublicNavbar } from '../../components/PublicNavbar';
 import { validateEmail, validateFullName, validatePhone } from '../../utils/validation';
 
 interface Slot {
@@ -134,14 +135,15 @@ export default function BookAppointmentPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-6">
-      <div className="max-w-5xl mx-auto">
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      <PublicNavbar />
+      <div className="max-w-5xl w-full mx-auto py-8 px-6">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 mb-6"
+          className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900 mb-6"
         >
           <ArrowLeft className="w-4 h-4" />
-          Back to Clinic Home
+          Back
         </Link>
 
         {step === 'CONFIRMED' && confirmation ? (

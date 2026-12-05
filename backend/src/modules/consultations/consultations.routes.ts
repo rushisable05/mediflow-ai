@@ -7,6 +7,7 @@ import { doubleCsrfProtection } from '../../middleware/csrf';
 import { validateBody } from '../../middleware/validate';
 import { recordAuditLog } from '../../utils/audit';
 import { enqueueNotification } from '../../workers/queues';
+import { generateFollowUpReminderMessage } from '../ai/ai.service';
 import { buildPrescriptionPdfForAppointment } from './prescription-pdf.service';
 
 const router = Router();
@@ -171,6 +172,35 @@ router.post(
           appointmentDate: appointment.appointmentDate.toISOString().slice(0, 10),
           startTime: appointment.startTime,
         });
+      }
+
+      if (data.followUpDate) {
+        const reminder = await generateFollowUpReminderMessage({
+          patientName: appointment.patient.fullName,
+          doctorName: req.session.user!.fullName,
+          followUpDate: data.followUpDate,
+          chiefComplaint: data.chiefComplaint,
+          diagnosis: data.diagnosis ?? null,
+        });
+        const reminderTargetMs =
+          new Date(`${data.followUpDate}T09:00:00.000Z`).getTime() - 24 * 60 * 60 * 1000;
+        const delayMs = Math.max(0, reminderTargetMs - Date.now());
+
+        await enqueueNotification(
+          {
+            eventType: 'APPOINTMENT_REMINDER',
+            patientId: appointment.patientId,
+            appointmentId: appointment.id,
+            email: appointment.patient.email,
+            phone: appointment.patient.phone,
+            fullName: appointment.patient.fullName,
+            bookingReference: appointment.bookingReference,
+            appointmentDate: data.followUpDate,
+            customSubject: reminder.subject,
+            customBody: reminder.body,
+          },
+          delayMs
+        );
       }
 
       res.status(201).json({ consultation });

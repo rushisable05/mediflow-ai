@@ -68,11 +68,27 @@ export function getAiTriageQueue(): Queue<AiTriageJobPayload> | null {
   return aiTriageQueue;
 }
 
-export async function enqueueNotification(payload: NotificationJobPayload): Promise<void> {
+export async function enqueueNotification(
+  payload: NotificationJobPayload,
+  delayMs?: number
+): Promise<void> {
   try {
     const queue = getNotificationQueue();
     if (queue) {
-      await queue.add(payload.eventType, payload);
+      await queue.add(
+        payload.eventType,
+        payload,
+        delayMs && delayMs > 0 ? { delay: delayMs } : undefined
+      );
+      return;
+    }
+
+    if (delayMs && delayMs > 0) {
+      console.log(
+        `[FollowUp Reminder] Redis not configured; skipping delayed send (${Math.round(
+          delayMs / 3600_000
+        )}h) for ${payload.email ?? payload.patientId}.`
+      );
       return;
     }
 

@@ -176,11 +176,14 @@ export default function DoctorDashboardPage() {
   const [historyData, setHistoryData] = useState<PatientHistoryData | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [historyAiSummary, setHistoryAiSummary] = useState<string | null>(null);
+  const [historySummarizing, setHistorySummarizing] = useState(false);
 
   const openPatientHistory = async (patientId: string) => {
     setHistoryModalOpen(true);
     setHistoryLoading(true);
     setHistoryData(null);
+    setHistoryAiSummary(null);
     try {
       const res = await apiRequest<PatientHistoryData>(`/api/consultations/patient/${patientId}`);
       setHistoryData(res);
@@ -189,6 +192,25 @@ export default function DoctorDashboardPage() {
       setHistoryModalOpen(false);
     } finally {
       setHistoryLoading(false);
+    }
+  };
+
+  const handleSummarizeHistory = async () => {
+    if (!historyData?.patient?.id) return;
+    setHistorySummarizing(true);
+    try {
+      const res = await apiRequest<{ summary: string; source: 'AI' | 'FALLBACK' }>(
+        '/api/ai/doctor/summarize-history',
+        {
+          method: 'POST',
+          body: JSON.stringify({ patientId: historyData.patient.id }),
+        }
+      );
+      setHistoryAiSummary(res.summary);
+    } catch (err) {
+      setStatusMsg((err as Error).message);
+    } finally {
+      setHistorySummarizing(false);
     }
   };
 
@@ -1181,6 +1203,30 @@ export default function DoctorDashboardPage() {
               </p>
             ) : (
               <div className="space-y-3">
+                <div className="flex items-center justify-between bg-indigo-50/70 border border-indigo-200 rounded-lg p-3">
+                  <div className="text-xs text-indigo-900">
+                    <span className="font-semibold">AI Clinical Brief</span> — Summarize all {historyData.consultations.length} consultation(s) in 1 click.
+                  </div>
+                  <button
+                    type="button"
+                    disabled={historySummarizing}
+                    onClick={handleSummarizeHistory}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-50 shrink-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {historySummarizing ? 'Summarizing...' : 'AI Summarize History'}
+                  </button>
+                </div>
+
+                {historyAiSummary && (
+                  <div className="bg-teal-50/70 border border-teal-200 rounded-lg p-3.5 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
+                    <p className="font-semibold text-teal-800 mb-1 flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5" /> Patient History Summary
+                    </p>
+                    {historyAiSummary}
+                  </div>
+                )}
+
                 {historyData.consultations.map((c) => (
                   <div key={c.id} className="border border-slate-200 rounded-lg p-4 bg-slate-50/70 space-y-1.5 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">

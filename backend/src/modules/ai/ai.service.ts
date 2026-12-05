@@ -228,3 +228,151 @@ export async function runAppointmentAssistant(message: string): Promise<AiChatRe
     return buildSmartFallbackReply(message);
   }
 }
+
+export async function summarizePatientHistory(
+  patientId: string
+): Promise<{ summary: string; source: 'AI' | 'FALLBACK' }> {
+  const [patient, consultations, totalAppointments] = await Promise.all([
+    prisma.patient.findUnique({
+      where: { id: patientId },
+      select: { fullName: true, publicRef: true, gender: true },
+    }),
+    prisma.consultation.findMany({
+      where: { patientId },
+      orderBy: { createdAt: 'desc' },
+      take: 15,
+      include: {
+        appointment: { select: { appointmentDate: true, startTime: true, type: true } },
+        doctor: { select: { fullName: true } },
+      },
+    }),
+    prisma.appointment.count({ where: { patientId } }),
+  ]);
+
+  if (!patient) {
+    throw Object.assign(new Error('Patient not found'), { statusCode: 404 });
+  }
+
+  if (consultations.length === 0) {
+    return {
+      summary: `${patient.fullName} (${patient.publicRef}) has ${totalAppointments} appointment(s) on record and no completed consultation notes yet.`,
+      source: 'FALLBACK',
+    };
+  }
+
+  const latest = consultations[0];
+  const fallbackLines = [
+    `• Patient: ${patient.fullName} (${patient.publicRef}) — ${totalAppointments} total visit(s), ${consultations.length} consultation record(s).`,
+    `• Latest Visit (${latest.appointment.appointmentDate.toISOString().slice(0, 10)} with Dr. ${latest.doctor.fullName}): ${latest.chiefComplaint}${latest.diagnosis ? ` — Diagnosis: ${latest.diagnosis}` : ''}.`,
+    `• Recent Prescriptions: ${
+      consultations
+        .slice(0, 3)
+        .map((c) => c.prescription?.split('\n')[0]?.trim())
+        .filter(Boolean)
+        .join(' | ') || 'None recorded'
+    }.`,
+    latest.followUpDate
+      ? `• Next Scheduled Follow-up: ${latest.followUpDate.toISOString().slice(0, 10)}.`
+      : '• Follow-up: None scheduled.',
+  ];
+  const fallbackSummary = fallbackLines.join('\n');
+
+  if (!env.OPENAI_API_KEY) {
+    return { summary: fallbackSummary, source: 'FALLBACK' };
+  }
+
+  const startedAt = Date.now();
+  try {
+    const openai = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+    const historyText = consultations
+      .map(
+        (c, i) =>
+          `${i + 1}. Date: ${c.appointment.appointmentDate.toISOString().slice(0, 10)} | Doctor: Dr. ${
+            c.doctor.fullName
+          } | Complaint: ${c.chiefComplaint} | Diagnosis: ${c.diagnosis || 'N/A'} | Rx: ${
+            c.prescription || 'N/A'
+          } | Notes: ${c.clinicalNotes} | Follow-up: ${
+            c.followUpDate ? c.followUpDate.toISOString().slice(0, 10) : 'None'
+          }`
+      )
+      .join('\n');
+
+    const completion = await openai.chat.completions.create({
+      model: env.OPENAI_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a clinical assistant summarizing a patient’s past clinic records for the attending doctor. Output 3-5 concise bullet points covering: visit history, recurring complaints/diagnoses, key medications prescribed, and any follow-up status. Be strictly factual based only on the provided records.',
+        },
+        {
+          role: 'user',
+          content: `Patient: ${patient.fullName} (${patient.publicRef}), Total Visits: ${totalAppointments}\n\nRecords:\n${historyText}`,
+        },
+      ],
+    });
+
+    await prisma.aiUsageLog.create({
+      data: {
+        feature: AiFeature.ANALYTICS_SUMMARY,
+        model: env.OPENAI_MODEL,
+        promptTokens: completion.usage?.prompt_tokens ?? 0,
+        completionTokens: completion.usage?.completion_tokens ?? 0,
+        latencyMs: Date.now() - startedAt,
+        status: 'SUCCESS',
+      },
+    });
+
+    return {
+      summary: completion.choices[0].message.content?.trim() || fallbackSummary,
+      source: 'AI',
+    };
+  } catch (err) {
+    console.error('[AI History Summary Error]', (err as Error).message);
+    return { summary: fallbackSummary, source: 'FALLBACK' };
+  }
+}
+
+export async function generateFollowUpReminderMessage(params: {
+  patientName: string;
+  doctorName: string;
+  followUpDate: string;
+  chiefComplaint: string;
+  diagnosis?: string | null;
+}): Promise<{ subject: string; body: string }> {
+  const bookingUrl = `${env.FRONTEND_URL.replace(/\/$/, '')}/book`;
+  const subject = `Follow-up Checkup Reminder (${params.followUpDate}) — MediFlow Care Clinic`;
+  const fallbackBody = `Dear ${params.patientName},\n\nThis is a friendly reminder from MediFlow Care Clinic that Dr. ${params.doctorName} recommended a follow-up visit on ${params.followUpDate}${
+    params.diagnosis ? ` regarding ${params.diagnosis}` : ''
+  }.\n\nYou can book your follow-up slot online in under 60 seconds here:\n${bookingUrl}\n\nWishing you continued good health!\nMediFlow Care Clinic`;
+
+  if (!env.OPENAI_API_KEY) {
+    return { subject, body: fallbackBody };
+  }
+
+  try {
+    const openai = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+    const completion = await openai.chat.completions.create({
+      model: env.OPENAI_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Write a short, warm, professional clinic follow-up reminder email (under 90 words). Include the patient name, doctor name, follow-up date, and the provided booking URL. Do not give new medical advice.',
+        },
+        {
+          role: 'user',
+          content: `Patient: ${params.patientName}\nDoctor: Dr. ${params.doctorName}\nFollow-up Date: ${params.followUpDate}\nComplaint: ${params.chiefComplaint}\nDiagnosis: ${params.diagnosis || 'N/A'}\nBooking URL: ${bookingUrl}`,
+        },
+      ],
+    });
+
+    return {
+      subject,
+      body: completion.choices[0].message.content?.trim() || fallbackBody,
+    };
+  } catch (err) {
+    console.error('[AI FollowUp Reminder Error]', (err as Error).message);
+    return { subject, body: fallbackBody };
+  }
+}

@@ -6,6 +6,7 @@ const HomePage = lazy(() => import('./pages/public/HomePage'));
 const PatientRegisterPage = lazy(() => import('./pages/public/PatientRegisterPage'));
 const BookAppointmentPage = lazy(() => import('./pages/public/BookAppointmentPage'));
 const ManageAppointmentPage = lazy(() => import('./pages/public/ManageAppointmentPage'));
+const PatientPortalPage = lazy(() => import('./pages/public/PatientPortalPage'));
 const VideoJoinPage = lazy(() => import('./pages/public/VideoJoinPage'));
 const AdminLoginPage = lazy(() => import('./pages/auth/AdminLoginPage'));
 const DoctorDashboardPage = lazy(() => import('./pages/doctor/DoctorDashboardPage'));
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="/register" element={<PatientRegisterPage />} />
         <Route path="/book" element={<BookAppointmentPage />} />
         <Route path="/manage-appointment" element={<ManageAppointmentPage />} />
+        <Route path="/patient-portal" element={<PatientPortalPage />} />
         <Route path="/video-join" element={<VideoJoinPage />} />
 
         {/* Staff Authentication */}

@@ -73,6 +73,127 @@ router.post(
   }
 );
 
+const publicHistorySchema = z.object({
+  contact: z.string().trim().min(5).max(120),
+  identifier: z.string().trim().min(4).max(40), // Patient ID (PAT-...) or Booking Ref (MF-...)
+});
+
+// Public Patient Portal History (No password required; verified via contact + Patient ID or Booking Ref)
+router.post(
+  '/public/history',
+  publicApiRateLimiter,
+  validateBody(publicHistorySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { contact, identifier } = req.body as z.infer<typeof publicHistorySchema>;
+      const normalizedContact = contact.trim().toLowerCase();
+      const normalizedPhone = contact.replace(/[\s-]/g, '');
+      const normalizedId = identifier.trim().toUpperCase();
+
+      const patient = await prisma.patient.findFirst({
+        where: {
+          AND: [
+            { OR: [{ email: normalizedContact }, { phone: normalizedPhone }] },
+            {
+              OR: [
+                { publicRef: normalizedId },
+                { appointments: { some: { bookingReference: normalizedId } } },
+              ],
+            },
+          ],
+        },
+        include: {
+          appointments: {
+            orderBy: [{ appointmentDate: 'desc' }, { startTime: 'desc' }],
+            include: {
+              doctor: {
+                select: {
+                  fullName: true,
+                  doctorProfile: { select: { specialization: true } },
+                },
+              },
+              consultation: { select: { id: true } },
+            },
+          },
+          consultations: {
+            orderBy: { createdAt: 'desc' },
+            include: {
+              appointment: {
+                select: { bookingReference: true, appointmentDate: true, startTime: true },
+              },
+              doctor: {
+                select: {
+                  fullName: true,
+                  doctorProfile: { select: { specialization: true } },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      if (!patient) {
+        res.status(404).json({
+          error: 'No matching patient record found. Please check your registered Email/Phone and Patient ID or Booking Reference.',
+        });
+        return;
+      }
+
+      const completedAppointments = patient.appointments.filter((a) => a.status === 'COMPLETED');
+      const upcomingAppointments = patient.appointments.filter(
+        (a) => a.status === 'CONFIRMED' || a.status === 'CHECKED_IN' || a.status === 'IN_PROGRESS'
+      );
+      const lastVisit = completedAppointments[0] || patient.appointments[0] || null;
+
+      res.json({
+        patient: {
+          publicRef: patient.publicRef,
+          fullName: patient.fullName,
+          email: patient.email,
+          phone: patient.phone,
+          gender: patient.gender,
+          dateOfBirth: patient.dateOfBirth ? patient.dateOfBirth.toISOString().slice(0, 10) : null,
+          createdAt: patient.createdAt.toISOString().slice(0, 10),
+        },
+        stats: {
+          totalVisits: patient.appointments.length,
+          completedVisits: completedAppointments.length,
+          upcomingVisits: upcomingAppointments.length,
+          lastVisitDate: lastVisit ? lastVisit.appointmentDate.toISOString().slice(0, 10) : null,
+        },
+        appointments: patient.appointments.map((a) => ({
+          id: a.id,
+          bookingReference: a.bookingReference,
+          appointmentDate: a.appointmentDate.toISOString().slice(0, 10),
+          startTime: a.startTime,
+          endTime: a.endTime,
+          type: a.type,
+          status: a.status,
+          reason: a.reason,
+          doctorName: a.doctor?.fullName ?? 'Clinic Doctor',
+          doctorSpecialization: a.doctor?.doctorProfile?.specialization ?? null,
+          hasConsultation: Boolean(a.consultation),
+        })),
+        consultations: patient.consultations.map((c) => ({
+          id: c.id,
+          bookingReference: c.appointment.bookingReference,
+          visitDate: c.appointment.appointmentDate.toISOString().slice(0, 10),
+          startTime: c.appointment.startTime,
+          doctorName: c.doctor.fullName,
+          specialization: c.doctor.doctorProfile?.specialization ?? null,
+          chiefComplaint: c.chiefComplaint,
+          diagnosis: c.diagnosis,
+          prescription: c.prescription,
+          clinicalNotes: c.clinicalNotes,
+          followUpDate: c.followUpDate ? c.followUpDate.toISOString().slice(0, 10) : null,
+        })),
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.use(requireAuth, requireRole(StaffRole.DOCTOR, StaffRole.RECEPTIONIST));
 
 const walkInPatientSchema = z.object({

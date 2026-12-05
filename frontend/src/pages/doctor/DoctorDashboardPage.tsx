@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Users, Calendar, BarChart3, Mail, Clock, Shield, Video, Sparkles, RefreshCw, Trash2, Send, FileText, Download, X } from 'lucide-react';
+import { LogOut, Users, Calendar, BarChart3, Mail, Clock, Shield, Video, Sparkles, RefreshCw, Trash2, Send, FileText, Download, X, History } from 'lucide-react';
 import { apiRequest, downloadFile } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { validateFullName, validatePassword, validateUserId } from '../../utils/validation';
@@ -28,12 +28,62 @@ interface AppointmentItem {
   bookingReference: string;
   appointmentDate: string;
   startTime: string;
+  endTime?: string;
   type: string;
   status: string;
+  reason?: string | null;
   patient: { id: string; fullName: string; phone: string; email: string };
   videoSession?: { roomName: string; status: string } | null;
   consultation?: { id: string } | null;
 }
+
+interface AvailabilityDay {
+  dayOfWeek: number;
+  isWorkingDay: boolean;
+  startTime: string;
+  endTime: string;
+  breakStartTime: string | null;
+  breakEndTime: string | null;
+}
+
+interface PatientHistoryData {
+  patient: {
+    id: string;
+    publicRef: string;
+    fullName: string;
+    phone: string;
+    email: string;
+  } | null;
+  consultations: Array<{
+    id: string;
+    appointmentId: string;
+    chiefComplaint: string;
+    clinicalNotes: string;
+    diagnosis: string | null;
+    prescription: string | null;
+    followUpDate: string | null;
+    appointment: {
+      bookingReference: string;
+      appointmentDate: string;
+      startTime: string;
+      type: string;
+    };
+    doctor?: {
+      fullName: string;
+      doctorProfile?: { specialization: string } | null;
+    };
+  }>;
+  appointments: Array<{
+    id: string;
+    bookingReference: string;
+    appointmentDate: string;
+    startTime: string;
+    status: string;
+    reason: string | null;
+  }>;
+}
+
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 interface QueueItem {
   id: string;
@@ -119,6 +169,44 @@ export default function DoctorDashboardPage() {
   const [rxFollowUpDate, setRxFollowUpDate] = useState('');
   const [rxSaving, setRxSaving] = useState(false);
   const [rxLoading, setRxLoading] = useState(false);
+
+  // Weekly Schedule & Patient History state
+  const [schedule, setSchedule] = useState<AvailabilityDay[]>([]);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [historyData, setHistoryData] = useState<PatientHistoryData | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+
+  const openPatientHistory = async (patientId: string) => {
+    setHistoryModalOpen(true);
+    setHistoryLoading(true);
+    setHistoryData(null);
+    try {
+      const res = await apiRequest<PatientHistoryData>(`/api/consultations/patient/${patientId}`);
+      setHistoryData(res);
+    } catch (err) {
+      setStatusMsg((err as Error).message);
+      setHistoryModalOpen(false);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const handleSaveSchedule = async () => {
+    setSavingSchedule(true);
+    try {
+      const res = await apiRequest<{ availability: AvailabilityDay[] }>('/api/clinic/availability', {
+        method: 'PUT',
+        body: JSON.stringify({ schedule }),
+      });
+      setSchedule(res.availability);
+      setStatusMsg('Your weekly schedule has been updated.');
+    } catch (err) {
+      setStatusMsg((err as Error).message);
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
 
   const openRxModal = async (a: AppointmentItem) => {
     setRxAppointment(a);
@@ -221,6 +309,25 @@ export default function DoctorDashboardPage() {
 
     apiRequest<{ staff: StaffItem[] }>('/api/staff')
       .then((res) => setStaff(res.staff))
+      .catch(() => undefined);
+
+    apiRequest<{ availability: AvailabilityDay[] }>('/api/clinic/availability')
+      .then((res) => {
+        if (res.availability.length > 0) {
+          setSchedule(res.availability);
+        } else {
+          setSchedule(
+            DAY_NAMES.map((_, idx) => ({
+              dayOfWeek: idx,
+              isWorkingDay: idx !== 0,
+              startTime: '09:00',
+              endTime: '17:00',
+              breakStartTime: idx === 0 || idx === 6 ? null : '13:00',
+              breakEndTime: idx === 0 || idx === 6 ? null : '14:00',
+            }))
+          );
+        }
+      })
       .catch(() => undefined);
 
     apiRequest<{ leaves: LeaveItem[] }>('/api/clinic/leaves')
@@ -499,7 +606,69 @@ export default function DoctorDashboardPage() {
         )}
 
         {tab === 'APPOINTMENTS' && (
-          <div className="space-y-3">
+          <div className="space-y-4">
+            {/* Today's Morning & Day Schedule Summary */}
+            {(() => {
+              const todayStr = new Date().toISOString().slice(0, 10);
+              const todayDow = new Date().getUTCDay();
+              const todayShift = schedule.find((s) => s.dayOfWeek === todayDow);
+              const todaysAppts = appointments
+                .filter((a) => a.appointmentDate.slice(0, 10) === todayStr && a.status !== 'CANCELLED')
+                .sort((a, b) => a.startTime.localeCompare(b.startTime));
+
+              return (
+                <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-semibold text-slate-900 text-sm flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-teal-600" /> Today&apos;s Schedule ({todayStr})
+                      </h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {todayShift?.isWorkingDay
+                          ? `Shift: ${todayShift.startTime} – ${todayShift.endTime}${
+                              todayShift.breakStartTime && todayShift.breakEndTime
+                                ? ` · Break: ${todayShift.breakStartTime} – ${todayShift.breakEndTime}`
+                                : ''
+                            }`
+                          : 'Off Day / No regular shift'}
+                      </p>
+                    </div>
+                    <span className="text-xs font-medium px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+                      {todaysAppts.length} appointment{todaysAppts.length === 1 ? '' : 's'} today
+                    </span>
+                  </div>
+                  {todaysAppts.length === 0 ? (
+                    <p className="text-xs text-slate-500">No appointments scheduled for today yet.</p>
+                  ) : (
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {todaysAppts.map((a) => (
+                        <div
+                          key={a.id}
+                          className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 flex items-start justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-teal-700">
+                              {a.startTime}{a.endTime ? ` – ${a.endTime}` : ''}
+                            </p>
+                            <p className="font-semibold text-slate-900 mt-0.5">{a.patient.fullName}</p>
+                            <p className="text-slate-500">{a.type} · {a.status}</p>
+                            {a.reason && <p className="text-slate-600 mt-0.5 line-clamp-1">{a.reason}</p>}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openPatientHistory(a.patient.id)}
+                            className="px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 shrink-0"
+                          >
+                            History
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="flex justify-between items-center bg-white px-4 py-3 rounded-xl border border-slate-200">
               <p className="text-xs text-slate-500">
                 Completed &amp; cancelled appointments auto-hide after 10 minutes (saved permanently in DB).
@@ -589,6 +758,13 @@ export default function DoctorDashboardPage() {
                             <FileText className="w-3 h-3" /> {a.consultation ? 'Edit Rx' : 'Write Rx'}
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openPatientHistory(a.patient.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 text-slate-700 text-xs hover:bg-slate-50"
+                        >
+                          <History className="w-3 h-3" /> History
+                        </button>
                         {a.consultation && (
                           <button
                             type="button"
@@ -743,7 +919,113 @@ export default function DoctorDashboardPage() {
         )}
 
         {tab === 'AVAILABILITY' && (
-          <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
+          <div className="space-y-6">
+            {/* Weekly Working Hours Editor */}
+            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold text-slate-900 text-base">My Weekly Schedule</h2>
+                  <p className="text-xs text-slate-500">
+                    Customize your working hours and break timings. Patients will only see slots within these hours.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingSchedule}
+                  onClick={handleSaveSchedule}
+                  className="px-4 py-2 rounded-lg bg-teal-600 text-white text-xs font-medium hover:bg-teal-700 disabled:opacity-50"
+                >
+                  {savingSchedule ? 'Saving...' : 'Save Weekly Schedule'}
+                </button>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                    <tr>
+                      <th className="px-3 py-2">Day</th>
+                      <th className="px-3 py-2">Working</th>
+                      <th className="px-3 py-2">Start</th>
+                      <th className="px-3 py-2">End</th>
+                      <th className="px-3 py-2">Break Start</th>
+                      <th className="px-3 py-2">Break End</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {schedule.map((day, idx) => (
+                      <tr key={day.dayOfWeek}>
+                        <td className="px-3 py-2 font-medium text-slate-900">{DAY_NAMES[day.dayOfWeek]}</td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="checkbox"
+                            checked={day.isWorkingDay}
+                            onChange={(e) => {
+                              const next = [...schedule];
+                              next[idx] = { ...day, isWorkingDay: e.target.checked };
+                              setSchedule(next);
+                            }}
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="time"
+                            disabled={!day.isWorkingDay}
+                            value={day.startTime}
+                            onChange={(e) => {
+                              const next = [...schedule];
+                              next[idx] = { ...day, startTime: e.target.value };
+                              setSchedule(next);
+                            }}
+                            className="px-2 py-1 border border-slate-300 rounded disabled:opacity-40"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="time"
+                            disabled={!day.isWorkingDay}
+                            value={day.endTime}
+                            onChange={(e) => {
+                              const next = [...schedule];
+                              next[idx] = { ...day, endTime: e.target.value };
+                              setSchedule(next);
+                            }}
+                            className="px-2 py-1 border border-slate-300 rounded disabled:opacity-40"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="time"
+                            disabled={!day.isWorkingDay}
+                            value={day.breakStartTime || ''}
+                            onChange={(e) => {
+                              const next = [...schedule];
+                              next[idx] = { ...day, breakStartTime: e.target.value || null };
+                              setSchedule(next);
+                            }}
+                            className="px-2 py-1 border border-slate-300 rounded disabled:opacity-40"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="time"
+                            disabled={!day.isWorkingDay}
+                            value={day.breakEndTime || ''}
+                            onChange={(e) => {
+                              const next = [...schedule];
+                              next[idx] = { ...day, breakEndTime: e.target.value || null };
+                              setSchedule(next);
+                            }}
+                            className="px-2 py-1 border border-slate-300 rounded disabled:opacity-40"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
             <form onSubmit={handleAddLeave} className="flex flex-wrap gap-3 items-end">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Leave Date</label>
@@ -774,14 +1056,15 @@ export default function DoctorDashboardPage() {
               </button>
             </form>
 
-            <div className="divide-y divide-slate-100 text-sm">
-              {leaves.map((l) => (
-                <div key={l.id} className="py-2.5 flex justify-between">
-                  <span>
-                    <strong>{l.leaveDate.slice(0, 10)}</strong> — {l.reason}
-                  </span>
-                </div>
-              ))}
+              <div className="divide-y divide-slate-100 text-sm">
+                {leaves.map((l) => (
+                  <div key={l.id} className="py-2.5 flex justify-between">
+                    <span>
+                      <strong>{l.leaveDate.slice(0, 10)}</strong> — {l.reason}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -867,6 +1150,80 @@ export default function DoctorDashboardPage() {
           </div>
         )}
       </div>
+
+      {historyModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Patient Medical History</h2>
+                {historyData?.patient && (
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {historyData.patient.fullName} · {historyData.patient.publicRef} · {historyData.patient.phone} ·{' '}
+                    <strong>{historyData.appointments.length} total visit(s)</strong>
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {historyLoading ? (
+              <p className="text-sm text-slate-500 py-8 text-center">Loading patient records...</p>
+            ) : !historyData || historyData.consultations.length === 0 ? (
+              <p className="text-sm text-slate-500 py-6 text-center">
+                No past consultation records found for this patient yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {historyData.consultations.map((c) => (
+                  <div key={c.id} className="border border-slate-200 rounded-lg p-4 bg-slate-50/70 space-y-1.5 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-slate-900">
+                          {c.appointment.appointmentDate.slice(0, 10)} · {c.appointment.startTime}
+                        </span>
+                        <span className="text-xs text-slate-500 ml-2">
+                          ({c.appointment.bookingReference})
+                          {c.doctor ? ` · Dr. ${c.doctor.fullName}` : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadFile(
+                            `/api/consultations/${c.appointmentId}/prescription.pdf`,
+                            `prescription-${c.appointment.bookingReference}.pdf`
+                          ).catch((err) => setStatusMsg((err as Error).message))
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-teal-600 text-teal-700 text-xs hover:bg-teal-50"
+                      >
+                        <Download className="w-3 h-3" /> e-Rx PDF
+                      </button>
+                    </div>
+                    <p><strong>Problem:</strong> {c.chiefComplaint}</p>
+                    {c.diagnosis && <p><strong>Diagnosis:</strong> {c.diagnosis}</p>}
+                    {c.prescription && (
+                      <pre className="whitespace-pre-wrap font-mono text-xs bg-white border border-slate-200 rounded p-2 text-slate-800">
+                        {c.prescription}
+                      </pre>
+                    )}
+                    {c.clinicalNotes && <p className="text-xs text-slate-600"><strong>Notes:</strong> {c.clinicalNotes}</p>}
+                    {c.followUpDate && (
+                      <p className="text-xs font-medium text-teal-700">Follow-up: {c.followUpDate.slice(0, 10)}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {rxAppointment && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">

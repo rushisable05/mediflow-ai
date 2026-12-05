@@ -25,16 +25,51 @@ const consultationSchema = z.object({
 
 router.get('/patient/:patientId', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const consultations = await prisma.consultation.findMany({
-      where: { patientId: String(req.params.patientId) },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        appointment: {
-          select: { bookingReference: true, appointmentDate: true, startTime: true, type: true },
+    const patientId = String(req.params.patientId);
+    const [patient, consultations, appointments] = await Promise.all([
+      prisma.patient.findUnique({
+        where: { id: patientId },
+        select: {
+          id: true,
+          publicRef: true,
+          fullName: true,
+          phone: true,
+          email: true,
+          gender: true,
+          dateOfBirth: true,
         },
-      },
-    });
-    res.json({ consultations });
+      }),
+      prisma.consultation.findMany({
+        where: { patientId },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          appointment: {
+            select: { bookingReference: true, appointmentDate: true, startTime: true, type: true },
+          },
+          doctor: {
+            select: {
+              fullName: true,
+              doctorProfile: { select: { specialization: true } },
+            },
+          },
+        },
+      }),
+      prisma.appointment.findMany({
+        where: { patientId },
+        orderBy: [{ appointmentDate: 'desc' }, { startTime: 'desc' }],
+        select: {
+          id: true,
+          bookingReference: true,
+          appointmentDate: true,
+          startTime: true,
+          type: true,
+          status: true,
+          reason: true,
+          doctor: { select: { fullName: true } },
+        },
+      }),
+    ]);
+    res.json({ patient, consultations, appointments });
   } catch (err) {
     next(err);
   }

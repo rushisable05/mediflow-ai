@@ -1,4 +1,4 @@
-import { AppointmentStatus } from '@prisma/client';
+import { AppointmentStatus, StaffRole } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 
 export interface TimeSlot {
@@ -8,6 +8,7 @@ export interface TimeSlot {
 
 export interface SlotAvailabilityResult {
   date: string;
+  doctorUserId?: string;
   available: boolean;
   reason?: string;
   slotDurationMinutes: number;
@@ -70,7 +71,10 @@ export function generateTimeSlots(params: {
   return slots;
 }
 
-export async function getAvailableSlotsForDate(dateStr: string): Promise<SlotAvailabilityResult> {
+export async function getAvailableSlotsForDate(
+  dateStr: string,
+  doctorUserId?: string
+): Promise<SlotAvailabilityResult> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     return {
       date: dateStr,
@@ -111,14 +115,38 @@ export async function getAvailableSlotsForDate(dateStr: string): Promise<SlotAva
     };
   }
 
+  let resolvedDoctorId = doctorUserId;
+  if (!resolvedDoctorId) {
+    const primaryDoctor = await prisma.user.findFirst({
+      where: { role: StaffRole.DOCTOR, isActive: true },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    resolvedDoctorId = primaryDoctor?.id;
+  }
+
+  if (!resolvedDoctorId) {
+    return {
+      date: dateStr,
+      available: false,
+      reason: 'No active doctor available.',
+      slotDurationMinutes: slotDuration,
+      slots: [],
+    };
+  }
+
   const leaves = await prisma.doctorLeave.findMany({
-    where: { leaveDate: targetDate },
+    where: {
+      leaveDate: targetDate,
+      OR: [{ doctorUserId: resolvedDoctorId }, { doctorUserId: null }],
+    },
   });
 
   const fullDayLeave = leaves.find((l) => l.isFullDay);
   if (fullDayLeave) {
     return {
       date: dateStr,
+      doctorUserId: resolvedDoctorId,
       available: false,
       reason: `Doctor is unavailable (${fullDayLeave.reason}).`,
       slotDurationMinutes: slotDuration,
@@ -128,14 +156,20 @@ export async function getAvailableSlotsForDate(dateStr: string): Promise<SlotAva
 
   const dayOfWeek = targetDate.getUTCDay();
   const availability = await prisma.doctorAvailability.findUnique({
-    where: { dayOfWeek },
+    where: {
+      doctorUserId_dayOfWeek: {
+        doctorUserId: resolvedDoctorId,
+        dayOfWeek,
+      },
+    },
   });
 
   if (!availability || !availability.isWorkingDay) {
     return {
       date: dateStr,
+      doctorUserId: resolvedDoctorId,
       available: false,
-      reason: 'Clinic is closed on this day.',
+      reason: 'Doctor is not available on this day.',
       slotDurationMinutes: slotDuration,
       slots: [],
     };
@@ -163,10 +197,11 @@ export async function getAvailableSlotsForDate(dateStr: string): Promise<SlotAva
     }
   }
 
-  // Exclude already booked active appointments
+  // Exclude already booked active appointments for this doctor
   const booked = await prisma.appointment.findMany({
     where: {
       appointmentDate: targetDate,
+      doctorUserId: resolvedDoctorId,
       status: {
         notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.RESCHEDULED],
       },
@@ -179,6 +214,7 @@ export async function getAvailableSlotsForDate(dateStr: string): Promise<SlotAva
 
   return {
     date: dateStr,
+    doctorUserId: resolvedDoctorId,
     available: availableSlots.length > 0,
     reason: availableSlots.length === 0 ? 'No remaining slots available for this date.' : undefined,
     slotDurationMinutes: slotDuration,

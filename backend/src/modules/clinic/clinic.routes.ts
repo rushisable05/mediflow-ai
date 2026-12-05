@@ -59,13 +59,33 @@ router.get('/public-info', async (_req: Request, res: Response, next: NextFuncti
       return;
     }
 
-    const [settings, doctorProfile, availability] = await Promise.all([
+    const [settings, doctorProfiles] = await Promise.all([
       prisma.clinicSettings.findFirst(),
-      prisma.doctorProfile.findFirst({
-        include: { user: { select: { fullName: true } } },
+      prisma.doctorProfile.findMany({
+        where: { user: { isActive: true } },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              doctorAvailability: { orderBy: { dayOfWeek: 'asc' } },
+            },
+          },
+        },
       }),
-      prisma.doctorAvailability.findMany({ orderBy: { dayOfWeek: 'asc' } }),
     ]);
+
+    const doctors = doctorProfiles.map((dp) => ({
+      id: dp.user.id,
+      fullName: dp.user.fullName,
+      specialization: dp.specialization,
+      qualifications: dp.qualifications,
+      registrationNo: dp.registrationNo,
+      bio: dp.bio,
+      consultationFee: dp.consultationFee,
+      availability: dp.user.doctorAvailability,
+    }));
 
     const payload = {
       clinic: settings
@@ -79,16 +99,9 @@ router.get('/public-info', async (_req: Request, res: Response, next: NextFuncti
           videoEnabled: settings.videoEnabled,
         }
         : null,
-      doctor: doctorProfile
-        ? {
-          fullName: doctorProfile.user.fullName,
-          specialization: doctorProfile.specialization,
-          qualifications: doctorProfile.qualifications,
-          bio: doctorProfile.bio,
-          consultationFee: doctorProfile.consultationFee,
-        }
-        : null,
-      availability,
+      doctors,
+      doctor: doctors[0] ?? null,
+      availability: doctors[0]?.availability ?? [],
     };
 
     publicInfoCache = { data: payload, expiresAt: Date.now() + 30_000 };
@@ -143,9 +156,24 @@ router.patch(
   }
 );
 
-router.get('/availability', async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/availability', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const queryDoctorId = req.query.doctorId ? String(req.query.doctorId) : undefined;
+    const sessionDoctorId =
+      req.session?.user?.role === StaffRole.DOCTOR ? req.session.user.id : undefined;
+    let targetDoctorId = queryDoctorId || sessionDoctorId;
+
+    if (!targetDoctorId) {
+      const firstDoc = await prisma.user.findFirst({
+        where: { role: StaffRole.DOCTOR, isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      targetDoctorId = firstDoc?.id;
+    }
+
     const availability = await prisma.doctorAvailability.findMany({
+      where: targetDoctorId ? { doctorUserId: targetDoctorId } : undefined,
       orderBy: { dayOfWeek: 'asc' },
     });
     res.json({ availability });
@@ -162,10 +190,16 @@ router.put(
   validateBody(availabilitySchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const doctorUserId = req.session.user!.id;
       const { schedule } = req.body as z.infer<typeof availabilitySchema>;
       for (const day of schedule) {
         await prisma.doctorAvailability.upsert({
-          where: { dayOfWeek: day.dayOfWeek },
+          where: {
+            doctorUserId_dayOfWeek: {
+              doctorUserId,
+              dayOfWeek: day.dayOfWeek,
+            },
+          },
           update: {
             isWorkingDay: day.isWorkingDay,
             startTime: day.startTime,
@@ -174,6 +208,7 @@ router.put(
             breakEndTime: day.breakEndTime ?? null,
           },
           create: {
+            doctorUserId,
             dayOfWeek: day.dayOfWeek,
             isWorkingDay: day.isWorkingDay,
             startTime: day.startTime,
@@ -185,7 +220,7 @@ router.put(
       }
 
       await recordAuditLog({
-        actorUserId: req.session.user!.id,
+        actorUserId: doctorUserId,
         actorRole: StaffRole.DOCTOR,
         action: 'DOCTOR_AVAILABILITY_UPDATED',
         resourceType: 'doctor_availability',
@@ -193,6 +228,7 @@ router.put(
       });
 
       const availability = await prisma.doctorAvailability.findMany({
+        where: { doctorUserId },
         orderBy: { dayOfWeek: 'asc' },
       });
       invalidatePublicInfoCache();
@@ -203,9 +239,15 @@ router.put(
   }
 );
 
-router.get('/leaves', requireAuth, async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/leaves', requireAuth, async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const leaves = await prisma.doctorLeave.findMany({ orderBy: { leaveDate: 'asc' } });
+    const isDoctor = req.session.user?.role === StaffRole.DOCTOR;
+    const leaves = await prisma.doctorLeave.findMany({
+      where: isDoctor
+        ? { OR: [{ doctorUserId: req.session.user!.id }, { doctorUserId: null }] }
+        : undefined,
+      orderBy: { leaveDate: 'asc' },
+    });
     res.json({ leaves });
   } catch (err) {
     next(err);
@@ -223,6 +265,7 @@ router.post(
       const data = req.body as z.infer<typeof leaveSchema>;
       const leave = await prisma.doctorLeave.create({
         data: {
+          doctorUserId: req.session.user!.id,
           leaveDate: new Date(`${data.leaveDate}T00:00:00.000Z`),
           isFullDay: data.isFullDay,
           startTime: data.isFullDay ? null : data.startTime ?? null,

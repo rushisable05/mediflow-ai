@@ -127,6 +127,10 @@ model User {
 
   doctorProfile    DoctorProfile?
   createdLeaves    DoctorLeave[]    @relation("LeaveCreator")
+  doctorLeaves     DoctorLeave[]    @relation("DoctorLeaves")
+  doctorAvailability DoctorAvailability[]
+  doctorAppointments Appointment[]  @relation("DoctorAppointments")
+  doctorQueue      QueueEntry[]     @relation("DoctorQueue")
   approvedAiReplies AiReplyLog[]    @relation("AiApprover")
   consultations    Consultation[]   @relation("DoctorConsultations")
   auditLogs        AuditLog[]
@@ -198,7 +202,8 @@ model ClinicSettings {
 
 model DoctorAvailability {
   id             String   @id @default(uuid())
-  dayOfWeek      Int      @unique // 0 = Sunday .. 6 = Saturday
+  doctorUserId   String
+  dayOfWeek      Int      // 0 = Sunday .. 6 = Saturday
   isWorkingDay   Boolean  @default(true)
   startTime      String   // HH:mm (24h)
   endTime        String   // HH:mm (24h)
@@ -207,21 +212,26 @@ model DoctorAvailability {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+  doctor User @relation(fields: [doctorUserId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorUserId, dayOfWeek])
   @@map("doctor_availability")
 }
 
 model DoctorLeave {
-  id          String   @id @default(uuid())
-  leaveDate   DateTime @db.Date
-  startTime   String?  // HH:mm if partial day
-  endTime     String?  // HH:mm if partial day
-  isFullDay   Boolean  @default(true)
-  reason      String
-  createdById String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(uuid())
+  doctorUserId String?
+  leaveDate    DateTime @db.Date
+  startTime    String?  // HH:mm if partial day
+  endTime      String?  // HH:mm if partial day
+  isFullDay    Boolean  @default(true)
+  reason       String
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  createdBy User @relation("LeaveCreator", fields: [createdById], references: [id])
+  doctor    User? @relation("DoctorLeaves", fields: [doctorUserId], references: [id], onDelete: Cascade)
+  createdBy User  @relation("LeaveCreator", fields: [createdById], references: [id])
 
   @@index([leaveDate])
   @@map("doctor_leaves")
@@ -232,6 +242,7 @@ model Appointment {
   bookingReference String            @unique
   accessTokenHash  String
   patientId        String
+  doctorUserId     String?
   appointmentDate  DateTime          @db.Date
   startTime        String            // HH:mm
   endTime          String            // HH:mm
@@ -243,6 +254,7 @@ model Appointment {
   updatedAt        DateTime          @updatedAt
 
   patient       Patient          @relation(fields: [patientId], references: [id])
+  doctor        User?            @relation("DoctorAppointments", fields: [doctorUserId], references: [id])
   logs          AppointmentLog[]
   queueEntry    QueueEntry?
   videoSession  VideoSession?
@@ -252,6 +264,7 @@ model Appointment {
   whatsappLogs  WhatsappLog[]
 
   @@index([appointmentDate, startTime])
+  @@index([doctorUserId, appointmentDate, startTime])
   @@index([status])
   @@map("appointments")
 }
@@ -278,6 +291,7 @@ model QueueEntry {
   tokenNumber          Int
   tokenDisplay         String      // e.g. Q-001
   patientId            String
+  doctorUserId         String?
   appointmentId        String?     @unique
   status               QueueStatus @default(WAITING)
   position             Int
@@ -289,6 +303,7 @@ model QueueEntry {
   updatedAt            DateTime    @updatedAt
 
   patient     Patient      @relation(fields: [patientId], references: [id])
+  doctor      User?        @relation("DoctorQueue", fields: [doctorUserId], references: [id])
   appointment Appointment? @relation(fields: [appointmentId], references: [id])
 
   @@unique([queueDate, tokenNumber])

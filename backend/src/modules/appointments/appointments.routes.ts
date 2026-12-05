@@ -46,6 +46,7 @@ const publicBookSchema = z.object({
   appointmentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (YYYY-MM-DD)'),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Invalid time slot format'),
   type: z.nativeEnum(AppointmentType).default(AppointmentType.IN_PERSON),
+  doctorId: z.string().uuid().optional(),
   reason: z.string().trim().max(500, 'Reason cannot exceed 500 characters').optional(),
   consentGiven: z.literal(true, {
     errorMap: () => ({ message: 'Consent is required to process your booking.' }),
@@ -83,7 +84,8 @@ router.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const date = String(req.query.date || '');
-      const result = await getAvailableSlotsForDate(date);
+      const doctorId = req.query.doctorId ? String(req.query.doctorId) : undefined;
+      const result = await getAvailableSlotsForDate(date, doctorId);
       res.json(result);
     } catch (err) {
       next(err);
@@ -104,7 +106,7 @@ router.post(
       const bookingReference = generateBookingReference();
 
       // Pre-check slot rules outside transaction for clear error messages
-      const availability = await getAvailableSlotsForDate(data.appointmentDate);
+      const availability = await getAvailableSlotsForDate(data.appointmentDate, data.doctorId);
       if (!availability.available) {
         res.status(400).json({ error: availability.reason || 'Date unavailable' });
         return;
@@ -122,6 +124,7 @@ router.post(
           const conflict = await tx.appointment.findFirst({
             where: {
               appointmentDate: targetDate,
+              doctorUserId: availability.doctorUserId,
               startTime: data.startTime,
               status: {
                 notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.RESCHEDULED],
@@ -199,6 +202,7 @@ router.post(
               bookingReference,
               accessTokenHash,
               patientId: patient.id,
+              doctorUserId: availability.doctorUserId ?? null,
               appointmentDate: targetDate,
               startTime: matchingSlot.startTime,
               endTime: matchingSlot.endTime,
@@ -295,6 +299,13 @@ router.post(
         where: { bookingReference },
         include: {
           patient: true,
+          doctor: {
+            select: {
+              id: true,
+              fullName: true,
+              doctorProfile: { select: { specialization: true } },
+            },
+          },
           videoSession: { select: { patientJoinToken: true, status: true } },
           consultation: { select: { id: true } },
         },
@@ -319,6 +330,9 @@ router.post(
           status: appointment.status,
           reason: appointment.reason,
           patientName: appointment.patient.fullName,
+          doctorId: appointment.doctor?.id ?? null,
+          doctorName: appointment.doctor?.fullName ?? null,
+          doctorSpecialization: appointment.doctor?.doctorProfile?.specialization ?? null,
           videoJoinToken: appointment.videoSession?.patientJoinToken ?? null,
           hasConsultation: Boolean(appointment.consultation),
         },
@@ -479,7 +493,10 @@ router.post(
         return;
       }
 
-      const availability = await getAvailableSlotsForDate(newDate);
+      const availability = await getAvailableSlotsForDate(
+        newDate,
+        appointment.doctorUserId ?? undefined
+      );
       const matchingSlot = availability.slots.find((s) => s.startTime === newStartTime);
       if (!availability.available || !matchingSlot) {
         res.status(409).json({ error: 'Requested new slot is not available' });
@@ -493,6 +510,7 @@ router.post(
           const conflict = await tx.appointment.findFirst({
             where: {
               id: { not: appointment.id },
+              doctorUserId: appointment.doctorUserId,
               appointmentDate: targetDate,
               startTime: newStartTime,
               status: {
@@ -577,6 +595,10 @@ router.get(
       if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
         where.appointmentDate = new Date(`${dateStr}T00:00:00.000Z`);
       }
+      if (req.session.user?.role === StaffRole.DOCTOR && req.query.allDoctors !== 'true') {
+        where.OR = where.OR; // keep existing OR if any, scope doctor via AND
+        where.AND = [{ OR: [{ doctorUserId: req.session.user.id }, { doctorUserId: null }] }];
+      }
 
       if (!includeArchived) {
         const cutoff = new Date(Date.now() - 10 * 60 * 1000); // 10 minutes
@@ -592,6 +614,9 @@ router.get(
         include: {
           patient: {
             select: { id: true, publicRef: true, fullName: true, email: true, phone: true },
+          },
+          doctor: {
+            select: { id: true, fullName: true },
           },
           videoSession: {
             select: { roomName: true, doctorJoinToken: true, status: true },

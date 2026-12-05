@@ -72,13 +72,79 @@ async function main() {
 
   for (const day of defaultSchedule) {
     await prisma.doctorAvailability.upsert({
-      where: { dayOfWeek: day.dayOfWeek },
+      where: {
+        doctorUserId_dayOfWeek: {
+          doctorUserId: doctor.id,
+          dayOfWeek: day.dayOfWeek,
+        },
+      },
       update: {},
-      create: day,
+      create: {
+        doctorUserId: doctor.id,
+        ...day,
+      },
     });
   }
 
-  console.log(`[Seed] Doctor (${doctorUserId}), clinic settings, and weekly availability seeded.`);
+  // Seed Second Doctor (different role/specialization)
+  const doctor2UserId = process.env.SEED_DOCTOR2_USER_ID || 'DOC-002';
+  const doctor2Password = process.env.SEED_DOCTOR2_PASSWORD || 'Doctor@123!';
+  const doctor2Hash = await argon2.hash(doctor2Password, { type: argon2.argon2id });
+
+  const doctor2 = await prisma.user.upsert({
+    where: { userId: doctor2UserId },
+    update: {},
+    create: {
+      userId: doctor2UserId,
+      passwordHash: doctor2Hash,
+      fullName: 'Dr. Priya Nair',
+      email: 'priya.nair@mediflow.local',
+      role: StaffRole.DOCTOR,
+      isActive: true,
+    },
+  });
+
+  await prisma.doctorProfile.upsert({
+    where: { userId: doctor2.id },
+    update: {},
+    create: {
+      userId: doctor2.id,
+      specialization: 'Cardiology & Preventive Health',
+      qualifications: 'MBBS, MD, DM (Cardiology)',
+      registrationNo: 'MCI-2026-99104',
+      bio: 'Consultant Cardiologist specializing in hypertension, ECG evaluation, and preventive heart care.',
+      consultationFee: 800,
+      avgConsultationMinutes: 15,
+    },
+  });
+
+  const doctor2Schedule = [
+    { dayOfWeek: 0, isWorkingDay: false, startTime: '10:00', endTime: '18:00', breakStartTime: null, breakEndTime: null },
+    { dayOfWeek: 1, isWorkingDay: true, startTime: '10:00', endTime: '18:00', breakStartTime: '13:30', breakEndTime: '14:30' },
+    { dayOfWeek: 2, isWorkingDay: true, startTime: '10:00', endTime: '18:00', breakStartTime: '13:30', breakEndTime: '14:30' },
+    { dayOfWeek: 3, isWorkingDay: true, startTime: '10:00', endTime: '18:00', breakStartTime: '13:30', breakEndTime: '14:30' },
+    { dayOfWeek: 4, isWorkingDay: true, startTime: '10:00', endTime: '18:00', breakStartTime: '13:30', breakEndTime: '14:30' },
+    { dayOfWeek: 5, isWorkingDay: true, startTime: '10:00', endTime: '18:00', breakStartTime: '13:30', breakEndTime: '14:30' },
+    { dayOfWeek: 6, isWorkingDay: true, startTime: '10:00', endTime: '14:00', breakStartTime: null, breakEndTime: null },
+  ];
+
+  for (const day of doctor2Schedule) {
+    await prisma.doctorAvailability.upsert({
+      where: {
+        doctorUserId_dayOfWeek: {
+          doctorUserId: doctor2.id,
+          dayOfWeek: day.dayOfWeek,
+        },
+      },
+      update: {},
+      create: {
+        doctorUserId: doctor2.id,
+        ...day,
+      },
+    });
+  }
+
+  console.log(`[Seed] Doctors (${doctorUserId}, ${doctor2UserId}), clinic settings, and weekly availability seeded.`);
 }
 
 main()

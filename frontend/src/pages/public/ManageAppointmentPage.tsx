@@ -13,6 +13,9 @@ interface AppointmentSummary {
   status: string;
   reason: string | null;
   patientName: string;
+  doctorId?: string | null;
+  doctorName?: string | null;
+  doctorSpecialization?: string | null;
   videoJoinToken: string | null;
   hasConsultation?: boolean;
 }
@@ -67,8 +70,9 @@ export default function ManageAppointmentPage() {
 
   const loadSlots = async (d: string) => {
     setNewDate(d);
+    const docQuery = appointment?.doctorId ? `&doctorId=${encodeURIComponent(appointment.doctorId)}` : '';
     const res = await apiRequest<{ slots: Array<{ startTime: string }> }>(
-      `/api/appointments/public/slots?date=${d}`
+      `/api/appointments/public/slots?date=${d}${docQuery}`
     );
     setAvailableSlots(res.slots);
   };
@@ -160,6 +164,12 @@ export default function ManageAppointmentPage() {
               <div className="bg-slate-50 p-4 rounded-lg space-y-1.5">
                 <p><strong>Reference:</strong> {appointment.bookingReference}</p>
                 <p><strong>Patient:</strong> {appointment.patientName}</p>
+                {appointment.doctorName && (
+                  <p>
+                    <strong>Doctor:</strong> {appointment.doctorName}
+                    {appointment.doctorSpecialization ? ` (${appointment.doctorSpecialization})` : ''}
+                  </p>
+                )}
                 <p><strong>Date & Time:</strong> {appointment.appointmentDate} · {appointment.startTime}</p>
                 <p><strong>Status:</strong> <span className="font-semibold">{appointment.status}</span></p>
               </div>

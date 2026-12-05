@@ -5,6 +5,14 @@ import { apiRequest } from '../../api/client';
 import { AiAssistantWidget } from '../../components/AiAssistantWidget';
 import { validateEmail, validateFullName, validatePhone } from '../../utils/validation';
 
+interface DoctorOption {
+  id: string;
+  fullName: string;
+  specialization: string;
+  qualifications: string;
+  consultationFee: number;
+}
+
 interface Slot {
   startTime: string;
   endTime: string;
@@ -38,6 +46,8 @@ export default function BookAppointmentPage() {
   const today = new Date().toISOString().slice(0, 10);
   const maxDate = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
   const [date, setDate] = useState(today);
+  const [doctors, setDoctors] = useState<DoctorOption[]>([]);
+  const [selectedDoctorId, setSelectedDoctorId] = useState('');
   const [slotsData, setSlotsData] = useState<SlotsResponse | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
@@ -54,18 +64,30 @@ export default function BookAppointmentPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [confirmation, setConfirmation] = useState<BookingResult | null>(null);
 
-  const fetchSlots = (targetDate: string) => {
+  const fetchSlots = (targetDate: string, doctorId?: string) => {
     setLoadingSlots(true);
     setSelectedSlot('');
-    apiRequest<SlotsResponse>(`/api/appointments/public/slots?date=${targetDate}`)
+    const docQuery = doctorId ? `&doctorId=${encodeURIComponent(doctorId)}` : '';
+    apiRequest<SlotsResponse>(`/api/appointments/public/slots?date=${targetDate}${docQuery}`)
       .then(setSlotsData)
       .catch((err) => setError((err as Error).message))
       .finally(() => setLoadingSlots(false));
   };
 
   useEffect(() => {
-    fetchSlots(date);
-  }, [date]);
+    apiRequest<{ doctors?: DoctorOption[] }>('/api/clinic/public-info')
+      .then((info) => {
+        if (info.doctors && info.doctors.length > 0) {
+          setDoctors(info.doctors);
+          setSelectedDoctorId((prev) => prev || info.doctors![0].id);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    fetchSlots(date, selectedDoctorId || undefined);
+  }, [date, selectedDoctorId]);
 
   const clearFieldError = (field: string) => {
     setFieldErrors((prev) => {
@@ -118,6 +140,7 @@ export default function BookAppointmentPage() {
           appointmentDate: date,
           startTime: selectedSlot,
           type,
+          doctorId: selectedDoctorId || undefined,
           reason: reason.trim() || undefined,
           consentGiven: true,
         }),
@@ -127,7 +150,7 @@ export default function BookAppointmentPage() {
     } catch (err) {
       setError((err as Error).message);
       setStep('FORM');
-      fetchSlots(date);
+      fetchSlots(date, selectedDoctorId || undefined);
     } finally {
       setSubmitting(false);
     }
@@ -255,6 +278,12 @@ export default function BookAppointmentPage() {
                     <p><strong>Mobile:</strong> {phone}</p>
                     <p><strong>Date:</strong> {date}</p>
                     <p><strong>Time Slot:</strong> {selectedSlot}</p>
+                    {doctors.find((d) => d.id === selectedDoctorId) && (
+                      <p>
+                        <strong>Doctor:</strong> Dr. {doctors.find((d) => d.id === selectedDoctorId)!.fullName} (
+                        {doctors.find((d) => d.id === selectedDoctorId)!.specialization})
+                      </p>
+                    )}
                     <p><strong>Mode:</strong> {type}</p>
                     {reason && <p><strong>Reason:</strong> {reason}</p>}
                   </div>
@@ -278,6 +307,37 @@ export default function BookAppointmentPage() {
                 </div>
               ) : (
                 <form noValidate onSubmit={handleReview} className="mt-6 space-y-5">
+                  {doctors.length > 0 && (
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-2">
+                        Select Doctor & Specialty *
+                      </label>
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        {doctors.map((doc) => (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            onClick={() => setSelectedDoctorId(doc.id)}
+                            className={`text-left p-3.5 rounded-xl border transition-all ${
+                              selectedDoctorId === doc.id
+                                ? 'border-teal-600 bg-teal-50/70 ring-1 ring-teal-600'
+                                : 'border-slate-200 bg-white hover:border-teal-400'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-sm text-slate-900">{doc.fullName}</span>
+                              <span className="text-xs font-semibold text-teal-700 bg-teal-100/70 px-2 py-0.5 rounded-full">
+                                ₹{doc.consultationFee}
+                              </span>
+                            </div>
+                            <p className="text-xs font-medium text-teal-700 mt-0.5">{doc.specialization}</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">{doc.qualifications}</p>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">

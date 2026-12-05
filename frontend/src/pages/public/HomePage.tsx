@@ -52,7 +52,7 @@ export default function HomePage() {
               <span className="font-semibold text-base sm:text-lg tracking-tight text-slate-900">
                 {info?.clinic?.clinicName || 'MediFlow AI'}
               </span>
-              <span className="block text-[11px] sm:text-xs text-slate-500">Single-Doctor Care Clinic</span>
+              <span className="block text-[11px] sm:text-xs text-slate-500">Multi-Specialty Care Clinic</span>
             </div>
           </Link>
           <nav className="flex items-center gap-3 sm:gap-4 text-xs sm:text-sm font-medium">
@@ -61,6 +61,9 @@ export default function HomePage() {
             </Link>
             <Link to="/manage-appointment" className="text-slate-600 hover:text-teal-700">
               Manage
+            </Link>
+            <Link to="/patient-portal" className="text-slate-600 hover:text-teal-700">
+              My Records
             </Link>
             <Link
               to="/admin/login"

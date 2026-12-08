@@ -16,10 +16,12 @@ const openai = env.OPENAI_API_KEY
   ? new OpenAI({ apiKey: env.OPENAI_API_KEY, maxRetries: 0, timeout: 4000 })
   : null;
 let aiQuotaCooldownUntil = 0;
+let metricsCache: { data: Awaited<ReturnType<typeof computeClinicMetrics>>; expiresAt: number } | null = null;
+let aiSummaryCache: { summary: string; expiresAt: number } | null = null;
 
 router.use(requireAuth, requireRole(StaffRole.DOCTOR));
 
-async function getVerifiedClinicMetrics() {
+async function computeClinicMetrics() {
   const now = new Date();
   const todayStart = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
   const weekAgo = new Date(todayStart.getTime() - 6 * 24 * 60 * 60 * 1000);
@@ -109,6 +111,15 @@ async function getVerifiedClinicMetrics() {
   };
 }
 
+async function getVerifiedClinicMetrics() {
+  if (metricsCache && Date.now() < metricsCache.expiresAt) {
+    return metricsCache.data;
+  }
+  const data = await computeClinicMetrics();
+  metricsCache = { data, expiresAt: Date.now() + 20_000 };
+  return data;
+}
+
 router.get('/summary', async (_req: Request, res: Response, next: NextFunction) => {
   try {
     const metrics = await getVerifiedClinicMetrics();
@@ -127,6 +138,11 @@ router.get('/ai-summary', async (_req: Request, res: Response, next: NextFunctio
 
     if (!openai || Date.now() < aiQuotaCooldownUntil) {
       res.json({ metrics, summary: fallbackSummary });
+      return;
+    }
+
+    if (aiSummaryCache && Date.now() < aiSummaryCache.expiresAt) {
+      res.json({ metrics, summary: aiSummaryCache.summary });
       return;
     }
 
@@ -154,14 +170,23 @@ router.get('/ai-summary', async (_req: Request, res: Response, next: NextFunctio
         },
       });
 
+      const summaryText = completion.choices[0].message.content || fallbackSummary;
+      aiSummaryCache = { summary: summaryText, expiresAt: Date.now() + 5 * 60 * 1000 };
+
       res.json({
         metrics,
-        summary: completion.choices[0].message.content || fallbackSummary,
+        summary: summaryText,
       });
     } catch (aiErr) {
       const msg = (aiErr as Error).message || '';
-      if (msg.includes('429') || msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('credit')) {
-        // Skip OpenAI retries for 10 minutes when billing credits are exhausted
+      if (
+        msg.includes('429') ||
+        msg.includes('401') ||
+        msg.toLowerCase().includes('quota') ||
+        msg.toLowerCase().includes('credit') ||
+        msg.toLowerCase().includes('expired')
+      ) {
+        // Skip OpenAI retries for 10 minutes when billing credits are exhausted or key expired
         aiQuotaCooldownUntil = Date.now() + 10 * 60 * 1000;
       }
       console.warn('[AI Analytics Fallback]', msg);

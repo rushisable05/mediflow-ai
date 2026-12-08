@@ -297,7 +297,7 @@ export default function DoctorDashboardPage() {
     }
   };
 
-  const loadAll = async () => {
+  const loadAll = async (includeAiSummary = false) => {
     // Load fast DB metrics immediately so the first screen renders without waiting on AI
     apiRequest<{ metrics: Metrics }>('/api/analytics/summary')
       .then((res) => {
@@ -309,13 +309,14 @@ export default function DoctorDashboardPage() {
       })
       .catch((err) => setStatusMsg((err as Error).message));
 
-    // Fetch AI summary and remaining tabs independently
-    apiRequest<{ metrics: Metrics; summary: string }>('/api/analytics/ai-summary')
-      .then((res) => {
-        setMetrics(res.metrics);
-        setAiSummary(res.summary);
-      })
-      .catch(() => undefined);
+    if (includeAiSummary) {
+      apiRequest<{ metrics: Metrics; summary: string }>('/api/analytics/ai-summary')
+        .then((res) => {
+          setMetrics(res.metrics);
+          setAiSummary(res.summary);
+        })
+        .catch(() => undefined);
+    }
 
     apiRequest<{ appointments: AppointmentItem[] }>(
       `/api/appointments${showArchived ? '?includeArchived=true' : ''}`
@@ -362,7 +363,7 @@ export default function DoctorDashboardPage() {
   };
 
   useEffect(() => {
-    loadAll();
+    loadAll(true);
   }, [showArchived]);
 
   const handleCallNext = async () => {
@@ -516,7 +517,7 @@ export default function DoctorDashboardPage() {
                   <span>AI Clinic Executive Summary</span>
                 </div>
                 <button
-                  onClick={loadAll}
+                  onClick={() => loadAll(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium text-white"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Refresh

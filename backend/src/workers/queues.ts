@@ -95,7 +95,7 @@ export async function enqueueNotification(
     // Direct SendGrid fallback when Redis/BullMQ is not configured (e.g. free Render tier)
     if (payload.email) {
       if (payload.eventType === 'APPOINTMENT_COMPLETED_THANK_YOU') {
-        await sendClinicEmail({
+        void sendClinicEmail({
           to: payload.email,
           subject: `Thank You for Visiting MediFlow Care Clinic (${payload.bookingReference ?? ''})`,
           text: `Dear ${payload.fullName},\n\nThank you for visiting MediFlow Care Clinic on ${
@@ -115,7 +115,7 @@ export async function enqueueNotification(
           patientId: payload.patientId,
           appointmentId: payload.appointmentId,
           eventType: payload.eventType,
-        });
+        }).catch((e) => console.error('[Fallback Email Error]', (e as Error).message));
         return;
       }
 
@@ -125,7 +125,7 @@ export async function enqueueNotification(
               payload.videoRoomName || ''
             }#config.disableRecord=true`
           : '';
-      await sendClinicEmail({
+      void sendClinicEmail({
         to: payload.email,
         subject: `Appointment Update (${payload.bookingReference ?? payload.tokenDisplay ?? ''})`,
         text:
@@ -138,7 +138,7 @@ export async function enqueueNotification(
         patientId: payload.patientId,
         appointmentId: payload.appointmentId,
         eventType: payload.eventType,
-      });
+      }).catch((e) => console.error('[Fallback Email Error]', (e as Error).message));
     }
   } catch (err) {
     console.warn('[Queue] Failed to process notification:', (err as Error).message);

@@ -91,15 +91,6 @@ router.post(
         return;
       }
 
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-          lastLoginAt: new Date(),
-        },
-      });
-
       req.session.user = {
         id: user.id,
         userId: user.userId,
@@ -111,13 +102,24 @@ router.post(
         req.session.save((err) => (err ? reject(err) : resolve()));
       });
 
-      await recordAuditLog({
+      void prisma.user
+        .update({
+          where: { id: user.id },
+          data: {
+            failedLoginAttempts: 0,
+            lockedUntil: null,
+            lastLoginAt: new Date(),
+          },
+        })
+        .catch(() => undefined);
+
+      void recordAuditLog({
         actorUserId: user.id,
         actorRole: user.role,
         action: 'LOGIN_SUCCESS',
         resourceType: 'auth',
         req,
-      });
+      }).catch(() => undefined);
 
       res.json({
         user: {
